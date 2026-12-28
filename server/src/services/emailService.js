@@ -1,47 +1,73 @@
-import fs from 'fs'
-import path from 'path'
-import { fileURLToPath } from 'url'
+import { EmailLog } from '../models/EmailLog.js'
+import { isDatabaseConnected } from '../config/database.js'
 import { emailTemplates } from '../templates/emailTemplates.js'
 
-const __filename = fileURLToPath(import.meta.url)
-const __dirname = path.dirname(__filename)
-const DATA_DIR = path.join(__dirname, '..', '..', 'data')
-const SENT_EMAILS_FILE = path.join(DATA_DIR, 'sentEmails.json')
-
-if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true })
-}
-
-// In-memory deduplication cache: Map of idempotencyKey -> timestamp
+// In-memory deduplication cache & dev/test log store (zero filesystem I/O)
 const deduplicationCache = new Map()
+const memoryEmailLogs = []
 const DEDUPLICATION_COOLDOWN_MS = 5 * 60 * 1000 // 5 minutes
 
-function readSentEmails() {
-  try {
-    if (fs.existsSync(SENT_EMAILS_FILE)) {
-      return JSON.parse(fs.readFileSync(SENT_EMAILS_FILE, 'utf-8'))
-    }
-  } catch (err) {
-    console.warn('Could not read sentEmails.json, starting empty:', err.message)
+async function hasRecentIdempotencyKey(idempotencyKey) {
+  if (!idempotencyKey) return false
+  const now = Date.now()
+  const lastSent = deduplicationCache.get(idempotencyKey)
+  if (lastSent && now - lastSent < DEDUPLICATION_COOLDOWN_MS) {
+    return true
   }
-  return []
+
+  if (isDatabaseConnected()) {
+    try {
+      const cutoff = new Date(now - DEDUPLICATION_COOLDOWN_MS)
+      const existing = await EmailLog.findOne({
+        idempotencyKey,
+        status: { $in: ['delivered', 'simulated_delivery'] },
+        createdAt: { $gte: cutoff },
+      })
+        .select('_id')
+        .lean()
+      if (existing) {
+        deduplicationCache.set(idempotencyKey, now)
+        return true
+      }
+    } catch (err) {
+      console.warn('[EmailService] Idempotency lookup warning:', err.message)
+    }
+  }
+
+  return false
 }
 
-function recordSentEmail(record) {
-  try {
-    const list = readSentEmails()
-    list.unshift(record)
-    // Keep last 200 records
-    const trimmed = list.slice(0, 200)
-    fs.writeFileSync(SENT_EMAILS_FILE, JSON.stringify(trimmed, null, 2), 'utf-8')
-  } catch (err) {
-    console.warn('Could not record sent email to disk:', err.message)
+async function persistEmailLog(record) {
+  // Always keep in-memory rolling buffer for non-DB test assertions
+  memoryEmailLogs.unshift(record)
+  if (memoryEmailLogs.length > 200) {
+    memoryEmailLogs.length = 200
+  }
+
+  if (isDatabaseConnected()) {
+    try {
+      await EmailLog.create({
+        id: record.id,
+        to: record.to,
+        from: record.from,
+        subject: record.subject,
+        status: record.status,
+        providerId: record.providerId || null,
+        idempotencyKey: record.idempotencyKey || null,
+        error: record.error || null,
+        metadata: record.metadata || {},
+        createdAt: new Date(record.timestamp),
+      })
+    } catch (err) {
+      // Containment: logging failures must never falsely report successful email delivery as failed
+      console.warn('[EmailService] Failed to persist EmailLog to MongoDB:', err.message)
+    }
   }
 }
 
 export const emailService = {
   /**
-   * Send an email with Resend API with graceful fallback, deduplication, and error containment
+   * Send an email via Resend API with MongoDB EmailLog persistence, deduplication, and error containment
    */
   async sendEmail({ to, subject, html, text, idempotencyKey = null, metadata = {} }) {
     if (!to || !subject || (!html && !text)) {
@@ -53,9 +79,8 @@ export const emailService = {
 
     // 1. Deduplication check
     if (idempotencyKey) {
-      const now = Date.now()
-      const lastSent = deduplicationCache.get(idempotencyKey)
-      if (lastSent && now - lastSent < DEDUPLICATION_COOLDOWN_MS) {
+      const isDuplicate = await hasRecentIdempotencyKey(idempotencyKey)
+      if (isDuplicate) {
         console.log(`[EmailService] Duplicate email suppressed for key: ${idempotencyKey}`)
         return {
           success: true,
@@ -64,7 +89,7 @@ export const emailService = {
           idempotencyKey,
         }
       }
-      deduplicationCache.set(idempotencyKey, now)
+      deduplicationCache.set(idempotencyKey, Date.now())
     }
 
     const apiKey = process.env.RESEND_API_KEY
@@ -76,18 +101,21 @@ export const emailService = {
       to: recipients,
       from: fromAddress,
       subject,
+      idempotencyKey: idempotencyKey || null,
       timestamp: new Date().toISOString(),
       metadata,
     }
 
     // 2. Deliver via Resend if a real production API key is provided
-    const isMockOrDemoKey = !apiKey || apiKey.includes('demo') || apiKey.includes('test') || apiKey.includes('dummy')
+    const isMockOrDemoKey =
+      !apiKey || apiKey.includes('demo') || apiKey.includes('test') || apiKey.includes('dummy')
+
     if (apiKey && apiKey.startsWith('re_') && !isMockOrDemoKey) {
       try {
         const response = await fetch('https://api.resend.com/emails', {
           method: 'POST',
           headers: {
-            'Authorization': `Bearer ${apiKey}`,
+            Authorization: `Bearer ${apiKey}`,
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({
@@ -106,17 +134,18 @@ export const emailService = {
 
         record.status = 'delivered'
         record.providerId = resData.id
-        recordSentEmail(record)
+        await persistEmailLog(record)
 
-        console.log(`[EmailService] Resend email dispatched to ${recipients.join(', ')}: "${subject}" (ID: ${resData.id})`)
+        console.log(
+          `[EmailService] Resend email dispatched to ${recipients.join(', ')}: "${subject}" (ID: ${resData.id})`
+        )
         return { success: true, id: resData.id, status: 'delivered' }
       } catch (err) {
         console.error(`[EmailService] Delivery failure via Resend to ${recipients.join(', ')}:`, err.message)
         record.status = 'failed'
         record.error = err.message
-        recordSentEmail(record)
+        await persistEmailLog(record)
 
-        // Graceful containment: return failure object without throwing
         return {
           success: false,
           error: err.message,
@@ -124,9 +153,9 @@ export const emailService = {
         }
       }
     } else {
-      // 3. Fallback / Dev Mode: Record delivery to audit log
+      // 3. Fallback / Dev Mode: Record simulated delivery
       record.status = 'simulated_delivery'
-      recordSentEmail(record)
+      await persistEmailLog(record)
       console.log(`[EmailService] Simulated delivery to ${recipients.join(', ')}: "${subject}"`)
       return {
         success: true,
@@ -136,9 +165,6 @@ export const emailService = {
     }
   },
 
-  /**
-   * Helper: Send Registration Confirmation Email
-   */
   async sendRegistrationConfirmation({ name, email, role }) {
     const tpl = emailTemplates.registrationConfirmation({ name, email, role })
     return this.sendEmail({
@@ -151,10 +177,15 @@ export const emailService = {
     })
   },
 
-  /**
-   * Helper: Send Application Submission Confirmation Email
-   */
-  async sendApplicationSubmissionEmail({ studentName, email, role, company, appliedDate, resumeName, applicationId }) {
+  async sendApplicationSubmissionEmail({
+    studentName,
+    email,
+    role,
+    company,
+    appliedDate,
+    resumeName,
+    applicationId,
+  }) {
     const tpl = emailTemplates.applicationSubmitted({
       studentName,
       role,
@@ -173,10 +204,16 @@ export const emailService = {
     })
   },
 
-  /**
-   * Helper: Send Application Status Change & Shortlist Email
-   */
-  async sendStatusChangeEmail({ candidateName, email, role, company, newStage, stageLabel, note, applicationId }) {
+  async sendStatusChangeEmail({
+    candidateName,
+    email,
+    role,
+    company,
+    newStage,
+    stageLabel,
+    note,
+    applicationId,
+  }) {
     const tpl = emailTemplates.applicationStatusUpdated({
       candidateName,
       role,
@@ -195,10 +232,18 @@ export const emailService = {
     })
   },
 
-  /**
-   * Helper: Send Interview Scheduled Email
-   */
-  async sendInterviewScheduledEmail({ candidateName, email, role, company, interviewDate, interviewTime, interviewMode, meetingUrl, instructions, applicationId }) {
+  async sendInterviewScheduledEmail({
+    candidateName,
+    email,
+    role,
+    company,
+    interviewDate,
+    interviewTime,
+    interviewMode,
+    meetingUrl,
+    instructions,
+    applicationId,
+  }) {
     const tpl = emailTemplates.interviewScheduled({
       candidateName,
       role,
@@ -219,10 +264,18 @@ export const emailService = {
     })
   },
 
-  /**
-   * Helper: Send Interview Updated Email
-   */
-  async sendInterviewUpdatedEmail({ candidateName, email, role, company, interviewDate, interviewTime, interviewMode, meetingUrl, instructions, applicationId }) {
+  async sendInterviewUpdatedEmail({
+    candidateName,
+    email,
+    role,
+    company,
+    interviewDate,
+    interviewTime,
+    interviewMode,
+    meetingUrl,
+    instructions,
+    applicationId,
+  }) {
     const tpl = emailTemplates.interviewUpdated({
       candidateName,
       role,
@@ -244,16 +297,21 @@ export const emailService = {
   },
 
   /**
-   * Get delivery logs for testing / audit
+   * Retrieve recent delivery logs (returns in-memory buffer synchronously for dev/test; use getDeliveryLogsAsync for MongoDB)
    */
   getDeliveryLogs() {
-    return readSentEmails()
+    return [...memoryEmailLogs]
   },
 
-  /**
-   * Clear cache for testing
-   */
+  async getDeliveryLogsAsync(limit = 100) {
+    if (isDatabaseConnected()) {
+      return EmailLog.find({}).sort({ createdAt: -1 }).limit(limit).lean()
+    }
+    return memoryEmailLogs.slice(0, limit)
+  },
+
   clearCache() {
     deduplicationCache.clear()
+    memoryEmailLogs.length = 0
   },
 }

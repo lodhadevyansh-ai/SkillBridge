@@ -280,30 +280,58 @@ if (fs.existsSync(CLIENT_DIST_PATH)) {
 // ==========================================
 
 app.use((err, req, res, next) => {
-  const statusCode = err.status || err.statusCode || 500
+  const isProduction = process.env.NODE_ENV === 'production'
+
+  let statusCode = err.statusCode || err.status || 500
+  let message = err.message || 'Internal Server Error. Please contact support.'
+  let code = err.code
+
+  // Normalize common Mongoose errors into clean operational responses
+  if (err.name === 'ValidationError') {
+    statusCode = 400
+    code = code || 'VALIDATION_ERROR'
+    const firstIssue = Object.values(err.errors || {})[0]
+    message = firstIssue?.message || 'Validation failed.'
+  } else if (err.name === 'CastError') {
+    statusCode = 400
+    code = code || 'INVALID_IDENTIFIER'
+    message = 'Invalid resource identifier provided.'
+  } else if (err.code === 11000) {
+    statusCode = 409
+    code = 'DUPLICATE_RESOURCE'
+    message = 'A record with these unique details already exists.'
+  }
 
   if (statusCode >= 500) {
     console.error(`[Server Error ${statusCode}]`, err.message || err)
 
-    if (process.env.NODE_ENV !== 'production' && err.stack) {
+    if (!isProduction && err.stack) {
       console.error(err.stack)
     }
   }
 
-  res.status(statusCode).json({
+  const responseBody = {
     success: false,
     message:
-      statusCode >= 500
+      statusCode >= 500 && !err.isOperational
         ? 'Internal Server Error. Please contact support.'
-        : err.message,
+        : message,
     code:
-      err.code ||
+      code ||
       (statusCode === 403
         ? 'FORBIDDEN'
         : statusCode === 401
           ? 'UNAUTHORIZED'
-          : undefined),
-  })
+          : statusCode === 404
+            ? 'RESOURCE_NOT_FOUND'
+            : undefined),
+  }
+
+  if (err.details && statusCode < 500) {
+    responseBody.details = err.details
+  }
+
+  res.status(statusCode).json(responseBody)
 })
 
 // ==========================================

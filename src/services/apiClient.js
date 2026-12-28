@@ -34,10 +34,35 @@ export const apiClient = axios.create({
   timeout: 30000,
 })
 
-// Request interceptor: attach bearer token from localStorage
+/**
+ * Read active authentication token from localStorage (persistent) or sessionStorage (session-only).
+ */
+export function getStoredAuthToken() {
+  try {
+    return localStorage.getItem('skillbridge_token') || sessionStorage.getItem('skillbridge_token') || null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Clear authentication tokens and cached user state from both localStorage and sessionStorage.
+ */
+export function clearStoredAuth() {
+  try {
+    localStorage.removeItem('skillbridge_token')
+    localStorage.removeItem('skillbridge_user')
+    sessionStorage.removeItem('skillbridge_token')
+    sessionStorage.removeItem('skillbridge_user')
+  } catch {
+    // ignore storage errors in restricted contexts
+  }
+}
+
+// Request interceptor: attach bearer token from localStorage or sessionStorage
 apiClient.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem('skillbridge_token')
+    const token = getStoredAuthToken()
 
     if (token) {
       config.headers.Authorization = `Bearer ${token}`
@@ -48,17 +73,22 @@ apiClient.interceptors.request.use(
   (error) => Promise.reject(error)
 )
 
-// Response interceptor: handle 401 token expiration and session invalidation
+// Response interceptor: handle 401 unauthorized, token expiration, and session invalidation
 apiClient.interceptors.response.use(
   (response) => response,
 
   (error) => {
     if (error.response?.status === 401) {
       const code = error.response.data?.code
+      const requestUrl = error.config?.url || ''
+      const isAuthCredentialAttempt =
+        requestUrl.includes('/auth/login') || requestUrl.includes('/auth/register')
 
-      if (code === 'TOKEN_EXPIRED' || code === 'TOKEN_REVOKED') {
-        localStorage.removeItem('skillbridge_token')
-        localStorage.removeItem('skillbridge_user')
+      if (!isAuthCredentialAttempt || code === 'TOKEN_EXPIRED' || code === 'TOKEN_REVOKED' || code === 'INVALID_TOKEN') {
+        clearStoredAuth()
+        if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+          window.dispatchEvent(new CustomEvent('skillbridge:unauthorized', { detail: { code } }))
+        }
       }
     }
 

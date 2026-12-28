@@ -45,6 +45,7 @@ const RecruiterCandidates = lazy(() => import('../pages/recruiter/RecruiterCandi
 const RecruiterApplications = lazy(() => import('../pages/recruiter/RecruiterApplications').then((m) => ({ default: m.RecruiterApplications })))
 const RecruiterAnalytics = lazy(() => import('../pages/recruiter/RecruiterAnalytics').then((m) => ({ default: m.RecruiterAnalytics })))
 const RecruiterProfile = lazy(() => import('../pages/recruiter/RecruiterProfile').then((m) => ({ default: m.RecruiterProfile })))
+const RecruiterSettings = lazy(() => import('../pages/recruiter/RecruiterSettings').then((m) => ({ default: m.RecruiterSettings })))
 
 // Admin Pages (Lazy Loaded)
 const AdminDashboard = lazy(() => import('../pages/admin/AdminDashboard').then((m) => ({ default: m.AdminDashboard })))
@@ -108,7 +109,7 @@ export function AppRoutes() {
           <Route path="applications" element={<RecruiterApplications />} />
           <Route path="analytics" element={<RecruiterAnalytics />} />
           <Route path="profile" element={<RecruiterProfile />} />
-          <Route path="settings" element={<StudentSettings />} />
+          <Route path="settings" element={<RecruiterSettings />} />
         </Route>
 
         {/* Admin Workspace (Protected) */}

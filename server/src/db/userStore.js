@@ -1,78 +1,56 @@
-import fs from 'fs'
-import path from 'path'
-import { fileURLToPath } from 'url'
-import bcrypt from 'bcryptjs'
 import { User } from '../models/User.js'
-import { isDatabaseConnected } from '../config/database.js'
+import { isDatabaseConnected, assertProductionDatabase } from '../config/database.js'
 
-const __filename = fileURLToPath(import.meta.url)
-const __dirname = path.dirname(__filename)
-const DATA_DIR = path.join(__dirname, '..', '..', 'data')
-const USERS_FILE = path.join(DATA_DIR, 'users.json')
+// Pre-computed bcrypt hashes strictly for non-production local/CI test fixtures (never hashed synchronously at startup and never loaded in production)
+const DEV_TEST_RECRUITER_HASH = '$2b$10$iN/FUQ5Gkz7TruEdUpOFBe81yHxzLAgDClhhuGQU1od9ldtSyRLce'
+const DEV_TEST_ADMIN_HASH = '$2b$10$gbPrQt8.FPj7Jc6pszI/pu3VGreSEmcXKhNStNyrPeqOGc1Qhq9wa'
 
-if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true })
+function getDevFixtureUsers() {
+  if (process.env.NODE_ENV === 'production') {
+    return []
+  }
+  return [
+    {
+      id: 'usr_recruiter_meera',
+      fullName: 'Meera Kapoor',
+      email: 'meera@linear.app',
+      passwordHash: DEV_TEST_RECRUITER_HASH,
+      role: 'recruiter',
+      initials: 'MK',
+      headline: 'Lead Technical Recruiter at Linear',
+      companyName: 'Linear',
+      isVerified: true,
+      status: 'Active',
+      createdAt: new Date().toISOString(),
+    },
+    {
+      id: 'usr_admin_rohan',
+      fullName: 'Rohan Agarwal',
+      email: 'admin@skillbridge.io',
+      passwordHash: DEV_TEST_ADMIN_HASH,
+      role: 'admin',
+      initials: 'RA',
+      headline: 'Platform Operations Administrator',
+      companyName: 'SkillBridge Admin',
+      isVerified: true,
+      status: 'Active',
+      createdAt: new Date().toISOString(),
+    },
+  ]
 }
-
-const DEFAULT_PASSWORD_HASH = bcrypt.hashSync('password123', 10)
-const ADMIN_PASSWORD_HASH = bcrypt.hashSync('admin123', 10)
-
-const SEED_USERS = [
-  {
-    id: 'usr_recruiter_meera',
-    fullName: 'Meera Kapoor',
-    email: 'meera@linear.app',
-    passwordHash: DEFAULT_PASSWORD_HASH,
-    role: 'recruiter',
-    initials: 'MK',
-    headline: 'Lead Technical Recruiter at Linear',
-    companyName: 'Linear',
-    isVerified: true,
-    status: 'Active',
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'usr_admin_rohan',
-    fullName: 'Rohan Agarwal',
-    email: 'admin@skillbridge.io',
-    passwordHash: ADMIN_PASSWORD_HASH,
-    role: 'admin',
-    initials: 'RA',
-    headline: 'Platform Operations Administrator',
-    companyName: 'SkillBridge Admin',
-    isVerified: true,
-    status: 'Active',
-    createdAt: new Date().toISOString(),
-  },
-]
 
 let memoryUsers = null
 
 function readFallbackUsers() {
+  if (process.env.NODE_ENV === 'production') return []
   if (memoryUsers !== null) return memoryUsers
-  try {
-    if (!fs.existsSync(USERS_FILE)) {
-      memoryUsers = [...SEED_USERS]
-      return memoryUsers
-    }
-    const raw = fs.readFileSync(USERS_FILE, 'utf-8')
-    memoryUsers = JSON.parse(raw)
-    return memoryUsers
-  } catch {
-    memoryUsers = [...SEED_USERS]
-    return memoryUsers
-  }
+  memoryUsers = getDevFixtureUsers()
+  return memoryUsers
 }
 
 function writeFallbackUsers(users) {
-  memoryUsers = users
-  // Only write to disk in non-production environments
   if (process.env.NODE_ENV !== 'production') {
-    try {
-      fs.writeFileSync(USERS_FILE, JSON.stringify(users, null, 2), 'utf-8')
-    } catch {
-      // ignore
-    }
+    memoryUsers = users
   }
 }
 
@@ -89,14 +67,6 @@ function makeThenable(targetObj, asyncPromise) {
     then: p.then.bind(p),
     catch: p.catch.bind(p),
   })
-}
-
-function assertProductionDatabase() {
-  if (process.env.NODE_ENV === 'production' && !isDatabaseConnected()) {
-    const error = new Error('Database unavailable. Operation cannot proceed in production without MongoDB connection.')
-    error.status = 503
-    throw error
-  }
 }
 
 export const userStore = {

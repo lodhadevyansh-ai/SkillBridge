@@ -16,15 +16,11 @@ import {
   Skeleton,
 } from '../../components/ui'
 import { recruiterService } from '../../services/recruiterService'
+import { RECRUITER_STAGE_FILTERS } from '../../constants/applicationStatus'
 
-const STAGE_FILTERS = [
-  { id: 'all', label: 'All Applications' },
-  { id: 'in-review', label: 'In Review' },
-  { id: 'shortlisted', label: 'Shortlisted' },
-  { id: 'interview', label: 'Interview' },
-  { id: 'offer', label: 'Offer' },
-  { id: 'rejected', label: 'Rejected' },
-]
+const STAGE_FILTERS = RECRUITER_STAGE_FILTERS.map((item) =>
+  item.id === 'all' ? { id: 'all', label: 'All Applications' } : item
+)
 
 export function RecruiterApplications() {
   const navigate = useNavigate()

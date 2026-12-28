@@ -36,15 +36,9 @@ import {
   EmptyState,
 } from '../../components/ui'
 import { recruiterService } from '../../services/recruiterService'
+import { RECRUITER_STAGE_FILTERS } from '../../constants/applicationStatus'
 
-const STAGE_TABS = [
-  { id: 'all', label: 'All Candidates' },
-  { id: 'in-review', label: 'In Review' },
-  { id: 'shortlisted', label: 'Shortlisted' },
-  { id: 'interview', label: 'Interview' },
-  { id: 'offer', label: 'Offer' },
-  { id: 'rejected', label: 'Rejected' },
-]
+const STAGE_TABS = RECRUITER_STAGE_FILTERS
 
 const INTERVIEW_MODES = [
   { value: 'Google Meet', label: 'Google Meet (Video)' },

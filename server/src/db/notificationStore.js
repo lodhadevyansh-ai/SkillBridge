@@ -1,17 +1,5 @@
-import fs from 'fs'
-import path from 'path'
-import { fileURLToPath } from 'url'
 import { Notification } from '../models/Notification.js'
 import { isDatabaseConnected } from '../config/database.js'
-
-const __filename = fileURLToPath(import.meta.url)
-const __dirname = path.dirname(__filename)
-const DATA_DIR = path.join(__dirname, '..', '..', 'data')
-const NOTIFICATIONS_FILE = path.join(DATA_DIR, 'notificationsData.json')
-
-if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true })
-}
 
 const INITIAL_NOTIFICATIONS = [
   // Recruiter Notifications (usr_recruiter_meera)
@@ -74,28 +62,17 @@ const INITIAL_NOTIFICATIONS = [
   },
 ]
 
+let memoryNotifications = null
+
 function readData() {
-  try {
-    if (!fs.existsSync(NOTIFICATIONS_FILE)) {
-      writeData(INITIAL_NOTIFICATIONS)
-      return INITIAL_NOTIFICATIONS
-    }
-    const raw = fs.readFileSync(NOTIFICATIONS_FILE, 'utf-8')
-    const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? parsed : INITIAL_NOTIFICATIONS
-  } catch (err) {
-    console.error('Error reading notifications data, resetting to seed:', err)
-    writeData(INITIAL_NOTIFICATIONS)
-    return INITIAL_NOTIFICATIONS
+  if (!memoryNotifications) {
+    memoryNotifications = INITIAL_NOTIFICATIONS.map((n) => ({ ...n }))
   }
+  return memoryNotifications
 }
 
 function writeData(data) {
-  try {
-    fs.writeFileSync(NOTIFICATIONS_FILE, JSON.stringify(data, null, 2), 'utf-8')
-  } catch (err) {
-    console.error('Error writing notifications data:', err)
-  }
+  memoryNotifications = data
 }
 
 export const notificationStore = {

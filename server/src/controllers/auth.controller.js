@@ -196,15 +196,6 @@ export async function login(req, res) {
       metadata: { email: sanitizedUser.email },
     })
 
-    // 8. Dispatch login/welcome email if appropriate
-    emailService
-      .sendRegistrationConfirmation({
-        name: sanitizedUser.fullName,
-        email: sanitizedUser.email,
-        role: sanitizedUser.role,
-      })
-      .catch((err) => console.warn('Could not dispatch login confirmation email:', err.message))
-
     return res.status(200).json({
       success: true,
       message: 'Welcome back to SkillBridge!',
@@ -337,11 +328,11 @@ export async function deleteAccount(req, res) {
     let cleanupFiles = { resumes: [], avatarUrl: user.avatarUrl || null }
 
     if (user.role === 'student') {
-      const studentCleanup = studentStore.deleteStudentData(user.id, user.email)
+      const studentCleanup = await studentStore.deleteStudentData(user.id, user.email)
       cleanupFiles.resumes = studentCleanup.resumes || []
       if (studentCleanup.avatarUrl) cleanupFiles.avatarUrl = studentCleanup.avatarUrl
     } else if (user.role === 'recruiter') {
-      recruiterStore.deleteRecruiterData(user.id)
+      await recruiterStore.deleteRecruiterData(user.id)
     }
 
     // 7. Clean up notifications addressed to this user

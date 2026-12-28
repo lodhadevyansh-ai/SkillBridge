@@ -1,17 +1,18 @@
 import { useState, useEffect } from 'react'
 import { AuthContext } from './authContextInstance'
 import { authService } from '../services/authService'
+import { getStoredAuthToken, clearStoredAuth } from '../services/apiClient'
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => {
     try {
-      const saved = localStorage.getItem('skillbridge_user')
+      const saved =
+        localStorage.getItem('skillbridge_user') || sessionStorage.getItem('skillbridge_user')
       if (saved) {
         const parsed = JSON.parse(saved)
-        // Guard against obsolete demo student data in localStorage
+        // Guard against obsolete demo student data in storage
         if (parsed?.id === 'usr_student_aanya' || parsed?.email === 'aanya.sharma@email.com') {
-          localStorage.removeItem('skillbridge_user')
-          localStorage.removeItem('skillbridge_token')
+          clearStoredAuth()
           return null
         }
         return parsed
@@ -25,30 +26,39 @@ export function AuthProvider({ children }) {
 
   const [loading, setLoading] = useState(false)
 
+  // Sync context state when apiClient detects an unauthorized/expired session
+  useEffect(() => {
+    const handleUnauthorized = () => {
+      clearStoredAuth()
+      setUser(null)
+    }
+    window.addEventListener('skillbridge:unauthorized', handleUnauthorized)
+    return () => window.removeEventListener('skillbridge:unauthorized', handleUnauthorized)
+  }, [])
+
   // Verify active session with backend API on mount
   useEffect(() => {
     let isMounted = true
-    const token = localStorage.getItem('skillbridge_token')
+    const token = getStoredAuthToken()
     if (token) {
+      const isPersistent = Boolean(localStorage.getItem('skillbridge_token'))
       authService
         .getCurrentUser()
         .then((res) => {
           if (isMounted && res.success && res.user) {
-            // Guard against obsolete demo student
             if (res.user.id === 'usr_student_aanya' || res.user.email === 'aanya.sharma@email.com') {
-              localStorage.removeItem('skillbridge_token')
-              localStorage.removeItem('skillbridge_user')
+              clearStoredAuth()
               setUser(null)
             } else {
               setUser(res.user)
-              localStorage.setItem('skillbridge_user', JSON.stringify(res.user))
+              const targetStorage = isPersistent ? localStorage : sessionStorage
+              targetStorage.setItem('skillbridge_user', JSON.stringify(res.user))
             }
           }
         })
         .catch((err) => {
           if (err.response?.status === 401) {
-            localStorage.removeItem('skillbridge_token')
-            localStorage.removeItem('skillbridge_user')
+            clearStoredAuth()
             setUser(null)
           }
         })
@@ -65,6 +75,7 @@ export function AuthProvider({ children }) {
       const res = await authService.login(credentials)
       if (res.success && res.user) {
         setUser(res.user)
+        clearStoredAuth()
         if (rememberMe) {
           localStorage.setItem('skillbridge_token', res.token)
           localStorage.setItem('skillbridge_user', JSON.stringify(res.user))

@@ -1,21 +1,17 @@
-import fs from 'fs'
-import path from 'path'
-import { fileURLToPath } from 'url'
+import { StudentProfile } from '../models/StudentProfile.js'
+import { Application } from '../models/Application.js'
+import { isDatabaseConnected, assertProductionDatabase } from '../config/database.js'
+import { AppError } from '../utils/AppError.js'
+import {
+  APPLICATION_STATUS,
+  normalizeApplicationStatus,
+  getApplicationStatusLabel,
+} from '../constants/applicationStatus.js'
 import { jobStore } from './jobStore.js'
 import { userStore } from './userStore.js'
 import { recruiterStore } from './recruiterStore.js'
 import { notificationStore } from './notificationStore.js'
 import { emailService } from '../services/emailService.js'
-
-const __filename = fileURLToPath(import.meta.url)
-const __dirname = path.dirname(__filename)
-const DATA_DIR = path.join(__dirname, '..', '..', 'data')
-const STUDENT_DATA_FILE = path.join(DATA_DIR, 'studentData.json')
-
-// Ensure directory exists
-if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true })
-}
 
 export function calculateProfileStrength(profile) {
   if (!profile) return 0
@@ -33,15 +29,23 @@ export function calculateProfileStrength(profile) {
   return Math.min(100, Math.max(0, score))
 }
 
-export function createDefaultProfile(studentId) {
-  const user = studentId ? (userStore.findById ? userStore.findById(studentId) : userStore.getUserById?.(studentId)) : null
+export async function createDefaultProfile(studentId) {
+  const user = studentId
+    ? await (userStore.findById ? userStore.findById(studentId) : userStore.getUserById?.(studentId))
+    : null
   const fullName = user?.fullName || ''
   const email = user?.email || ''
   const initials = fullName
-    ? fullName.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2)
+    ? fullName
+        .split(' ')
+        .map((n) => n[0])
+        .join('')
+        .toUpperCase()
+        .slice(0, 2)
     : 'ST'
 
   return {
+    userId: studentId || '',
     fullName,
     email,
     phone: '',
@@ -67,54 +71,77 @@ export function createDefaultProfile(studentId) {
     experience: [],
     projects: [],
     resumes: [],
+    savedJobs: [],
     profileStrength: 20,
   }
 }
 
-function getInitialData() {
+// In-memory state strictly for non-production environments without MONGODB_URI
+const memoryData = {
+  savedJobs: {},
+  applications: {},
+  profiles: {},
+  activity: {},
+  resumes: {},
+}
+
+function readMemoryData() {
+  return memoryData
+}
+
+function formatDateGB(dateInput = new Date()) {
+  const d = dateInput instanceof Date ? dateInput : new Date(dateInput)
+  if (Number.isNaN(d.getTime())) return String(dateInput)
+  return d.toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  })
+}
+
+function mapApplicationDocToStudentView(doc) {
+  if (!doc) return null
+  const canonicalStatus = normalizeApplicationStatus(doc.status) || APPLICATION_STATUS.IN_REVIEW
+  const appliedOn = doc.appliedOn || formatDateGB(doc.appliedAt || doc.createdAt || new Date())
+  const history = Array.isArray(doc.history) && doc.history.length > 0
+    ? doc.history
+    : Array.isArray(doc.timeline) && doc.timeline.length > 0
+      ? doc.timeline
+      : [{ status: 'Applied', date: appliedOn, note: 'Application submitted with verified credentials' }]
+
   return {
-    savedJobs: {},
-    applications: {},
-    profiles: {},
-    activity: {},
-    resumes: {},
-    jobs: jobStore.getAllJobs(),
-  }
-}
-
-function readData() {
-  try {
-    if (!fs.existsSync(STUDENT_DATA_FILE)) {
-      const initial = getInitialData()
-      fs.writeFileSync(STUDENT_DATA_FILE, JSON.stringify(initial, null, 2), 'utf-8')
-      return initial
-    }
-    const raw = fs.readFileSync(STUDENT_DATA_FILE, 'utf-8')
-    const parsed = JSON.parse(raw)
-    if (!parsed.savedJobs) parsed.savedJobs = {}
-    if (!parsed.applications) parsed.applications = {}
-    if (!parsed.profiles) parsed.profiles = {}
-    if (!parsed.activity) parsed.activity = {}
-    if (!parsed.resumes) parsed.resumes = {}
-    return parsed
-  } catch (err) {
-    console.error('Error reading student data store:', err)
-    return getInitialData()
-  }
-}
-
-function writeData(data) {
-  try {
-    fs.writeFileSync(STUDENT_DATA_FILE, JSON.stringify(data, null, 2), 'utf-8')
-  } catch (err) {
-    console.error('Error writing student data store:', err)
+    id: doc.id || (doc._id ? doc._id.toString() : ''),
+    jobId: doc.jobId,
+    studentId: doc.studentId,
+    recruiterId: doc.recruiterId,
+    role: doc.role || doc.jobTitle || '',
+    jobTitle: doc.jobTitle || doc.role || '',
+    company: doc.company || '',
+    logo: doc.logo || (doc.company ? doc.company[0] : 'S'),
+    appliedOn,
+    status: canonicalStatus,
+    statusLabel: doc.statusLabel || getApplicationStatusLabel(canonicalStatus),
+    latestUpdate: doc.latestUpdate || `Status: ${getApplicationStatusLabel(canonicalStatus)}`,
+    matchScore: doc.matchScore ?? 90,
+    stipend: doc.stipend || 'Competitive',
+    resumeName: doc.resumeName || 'Resume.pdf',
+    resumeUrl: doc.resumeUrl || '',
+    coverLetter: doc.coverLetter || null,
+    portfolioUrl: doc.portfolioUrl || null,
+    phone: doc.phone || doc.studentPhone || null,
+    interview: doc.interview || null,
+    timeline: doc.timeline || [],
+    history,
+    createdAt: doc.createdAt ? new Date(doc.createdAt).toISOString() : new Date().toISOString(),
   }
 }
 
 export const studentStore = {
-  readData,
+  readData: readMemoryData,
 
-  getStudentDashboard(studentId) {
+  async getStudentDashboard(studentId) {
+    assertProductionDatabase()
+
     if (!studentId) {
       return {
         stats: {
@@ -146,19 +173,26 @@ export const studentStore = {
       }
     }
 
-    const data = readData()
-    const studentApps = data.applications[studentId] || []
-    const studentSaved = data.savedJobs[studentId] || []
-    const profile = data.profiles[studentId] || createDefaultProfile(studentId)
-    const activity = data.activity[studentId] || []
+    const [studentApps, studentSaved, profile, allJobs] = await Promise.all([
+      this.getApplications(studentId),
+      this.getSavedJobIds(studentId),
+      this.getProfile(studentId),
+      jobStore.getAllJobs(),
+    ])
+
+    const activity = isDatabaseConnected() ? [] : memoryData.activity[studentId] || []
 
     const totalAppsCount = studentApps.length
-    const inReviewCount = studentApps.filter((a) => a.status === 'in-review' || a.status === 'shortlisted').length
-    const interviewsCount = studentApps.filter((a) => a.status === 'interview').length
+    const inReviewCount = studentApps.filter(
+      (a) =>
+        a.status === APPLICATION_STATUS.IN_REVIEW ||
+        a.status === APPLICATION_STATUS.APPLIED ||
+        a.status === APPLICATION_STATUS.SHORTLISTED
+    ).length
+    const interviewsCount = studentApps.filter((a) => a.status === APPLICATION_STATUS.INTERVIEW).length
     const savedJobsCount = studentSaved.length
 
     const interviewApp = studentApps.find((a) => a.interview) || null
-    const allJobs = jobStore.getAllJobs()
     const recommendedJobs = allJobs.slice(0, 4).map((job) => ({
       ...job,
       isSaved: studentSaved.includes(job.id),
@@ -179,7 +213,9 @@ export const studentStore = {
         },
         interviews: {
           value: interviewsCount,
-          subtitle: interviewApp?.interview?.date ? `Next on ${interviewApp.interview.date}` : 'No upcoming interviews',
+          subtitle: interviewApp?.interview?.date
+            ? `Next on ${interviewApp.interview.date}`
+            : 'No upcoming interviews',
           label: 'Interviews',
         },
         savedJobs: {
@@ -207,84 +243,128 @@ export const studentStore = {
     }
   },
 
-  hasSavedJob(studentId, jobId) {
+  async hasSavedJob(studentId, jobId) {
+    assertProductionDatabase()
     if (!studentId) return false
-    const data = readData()
-    return (data.savedJobs[studentId] || []).includes(jobId)
+    const saved = await this.getSavedJobIds(studentId)
+    return saved.includes(jobId)
   },
 
-  getSavedJobIds(studentId) {
+  async getSavedJobIds(studentId) {
+    assertProductionDatabase()
     if (!studentId) return []
-    const data = readData()
-    return data.savedJobs[studentId] || []
+
+    if (isDatabaseConnected()) {
+      const doc = await StudentProfile.findOne({ userId: studentId }).select('savedJobs').lean()
+      return Array.isArray(doc?.savedJobs) ? doc.savedJobs : []
+    }
+
+    return memoryData.savedJobs[studentId] || []
   },
 
-  toggleSaveJob(studentId, jobId) {
+  async toggleSaveJob(studentId, jobId) {
+    assertProductionDatabase()
     if (!studentId) {
-      const err = new Error('Authentication required')
-      err.status = 401
-      throw err
-    }
-    const data = readData()
-    if (!data.savedJobs[studentId]) {
-      data.savedJobs[studentId] = []
+      throw new AppError('Authentication required', 401, 'UNAUTHORIZED')
     }
 
-    const idx = data.savedJobs[studentId].indexOf(jobId)
+    if (isDatabaseConnected()) {
+      let profile = await StudentProfile.findOne({ userId: studentId })
+      if (!profile) {
+        const defaults = await createDefaultProfile(studentId)
+        profile = await StudentProfile.create(defaults)
+      }
+
+      const saved = Array.isArray(profile.savedJobs) ? [...profile.savedJobs] : []
+      const idx = saved.indexOf(jobId)
+      let isSaved = false
+      if (idx > -1) {
+        saved.splice(idx, 1)
+        isSaved = false
+      } else {
+        saved.push(jobId)
+        isSaved = true
+      }
+      profile.savedJobs = saved
+      await profile.save()
+
+      return {
+        jobId,
+        isSaved,
+        savedCount: saved.length,
+      }
+    }
+
+    if (!memoryData.savedJobs[studentId]) {
+      memoryData.savedJobs[studentId] = []
+    }
+
+    const idx = memoryData.savedJobs[studentId].indexOf(jobId)
     let isSaved = false
-
     if (idx > -1) {
-      data.savedJobs[studentId].splice(idx, 1)
+      memoryData.savedJobs[studentId].splice(idx, 1)
       isSaved = false
     } else {
-      data.savedJobs[studentId].push(jobId)
+      memoryData.savedJobs[studentId].push(jobId)
       isSaved = true
     }
 
-    writeData(data)
     return {
       jobId,
       isSaved,
-      savedCount: data.savedJobs[studentId].length,
+      savedCount: memoryData.savedJobs[studentId].length,
     }
   },
 
-  getApplications(studentId, { status = 'all', search = '' } = {}) {
+  async getApplications(studentId, { status = 'all', search = '' } = {}) {
+    assertProductionDatabase()
     if (!studentId) return []
-    const data = readData()
-    let apps = data.applications[studentId] || []
 
-    // Search filter
+    let apps = []
+    if (isDatabaseConnected()) {
+      const docs = await Application.find({ studentId }).sort({ appliedAt: -1, createdAt: -1 }).lean()
+      apps = docs.map(mapApplicationDocToStudentView)
+    } else {
+      apps = (memoryData.applications[studentId] || []).map((a) => ({
+        ...a,
+        status: normalizeApplicationStatus(a.status) || APPLICATION_STATUS.IN_REVIEW,
+      }))
+    }
+
     if (search && search.trim()) {
       const q = search.trim().toLowerCase()
       apps = apps.filter(
-        (a) => a.role.toLowerCase().includes(q) || a.company.toLowerCase().includes(q)
+        (a) =>
+          (a.role || '').toLowerCase().includes(q) ||
+          (a.company || '').toLowerCase().includes(q)
       )
     }
 
-    // Status filter
     if (status && status !== 'all') {
-      const s = status.toLowerCase()
-      apps = apps.filter((a) => {
-        if (s === 'applied') return a.status === 'applied'
-        if (s === 'in-review' || s === 'under review') return a.status === 'in-review'
-        if (s === 'shortlisted') return a.status === 'shortlisted'
-        if (s === 'interview' || s === 'interview scheduled') return a.status === 'interview'
-        if (s === 'selected' || s === 'offer') return a.status === 'selected' || a.status === 'offer'
-        if (s === 'rejected') return a.status === 'rejected'
-        if (s === 'withdrawn') return a.status === 'withdrawn'
-        return a.status === s
-      })
+      const canonicalFilter = normalizeApplicationStatus(status)
+      if (canonicalFilter) {
+        apps = apps.filter((a) => a.status === canonicalFilter)
+      } else {
+        apps = []
+      }
     }
 
     return apps
   },
 
-  getApplicationById(studentId, applicationId) {
+  async getApplicationById(studentId, applicationId) {
+    assertProductionDatabase()
     if (!studentId) return null
-    const data = readData()
-    const apps = data.applications[studentId] || []
-    const app = apps.find((a) => a.id === applicationId)
+
+    let app = null
+    if (isDatabaseConnected()) {
+      const doc = await Application.findOne({ id: applicationId, studentId }).lean()
+      app = mapApplicationDocToStudentView(doc)
+    } else {
+      const apps = memoryData.applications[studentId] || []
+      app = apps.find((a) => a.id === applicationId) || null
+    }
+
     if (!app) return null
 
     if (!app.history || app.history.length === 0) {
@@ -297,85 +377,108 @@ export const studentStore = {
     return app
   },
 
-  withdrawApplication(studentId, applicationId, reason = '') {
+  async withdrawApplication(studentId, applicationId, reason = '') {
+    assertProductionDatabase()
     if (!studentId) {
-      const error = new Error('Authentication required')
-      error.status = 401
-      throw error
-    }
-    const data = readData()
-    if (!data.applications[studentId]) {
-      data.applications[studentId] = []
+      throw new AppError('Authentication required', 401, 'UNAUTHORIZED')
     }
 
-    const app = data.applications[studentId].find((a) => a.id === applicationId)
+    const today = formatDateGB(new Date())
+    const withdrawnReason = reason || 'Withdrawn by candidate'
+
+    if (isDatabaseConnected()) {
+      const doc = await Application.findOne({ id: applicationId, studentId })
+      if (!doc) {
+        throw new AppError(`Application with ID '${applicationId}' was not found.`, 404, 'RESOURCE_NOT_FOUND')
+      }
+      if (normalizeApplicationStatus(doc.status) === APPLICATION_STATUS.WITHDRAWN) {
+        throw new AppError('This application has already been withdrawn.', 400, 'ALREADY_WITHDRAWN')
+      }
+
+      doc.status = APPLICATION_STATUS.WITHDRAWN
+      doc.timeline.push({
+        status: 'Withdrawn',
+        date: today,
+        note: withdrawnReason,
+      })
+      await doc.save()
+
+      const mapped = mapApplicationDocToStudentView(doc.toObject())
+      mapped.withdrawnAt = today
+      mapped.withdrawnReason = withdrawnReason
+      mapped.latestUpdate = `Withdrawn: ${withdrawnReason}`
+      return mapped
+    }
+
+    if (!memoryData.applications[studentId]) {
+      memoryData.applications[studentId] = []
+    }
+
+    const app = memoryData.applications[studentId].find((a) => a.id === applicationId)
     if (!app) {
-      const error = new Error(`Application with ID '${applicationId}' was not found.`)
-      error.status = 404
-      throw error
+      throw new AppError(`Application with ID '${applicationId}' was not found.`, 404, 'RESOURCE_NOT_FOUND')
     }
 
-    if (app.status === 'withdrawn') {
-      const error = new Error('This application has already been withdrawn.')
-      error.status = 400
-      throw error
+    if (normalizeApplicationStatus(app.status) === APPLICATION_STATUS.WITHDRAWN) {
+      throw new AppError('This application has already been withdrawn.', 400, 'ALREADY_WITHDRAWN')
     }
 
-    const today = new Date().toLocaleDateString('en-GB', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    })
-
-    app.status = 'withdrawn'
-    app.statusLabel = 'Withdrawn'
+    app.status = APPLICATION_STATUS.WITHDRAWN
+    app.statusLabel = getApplicationStatusLabel(APPLICATION_STATUS.WITHDRAWN)
     app.withdrawnAt = today
-    app.withdrawnReason = reason || 'Withdrawn by candidate'
-    app.latestUpdate = `Withdrawn: ${app.withdrawnReason}`
-
+    app.withdrawnReason = withdrawnReason
+    app.latestUpdate = `Withdrawn: ${withdrawnReason}`
     if (!app.history) app.history = []
-    app.history.push({
-      status: 'Withdrawn',
-      date: today,
-      note: app.withdrawnReason,
-    })
-
-    writeData(data)
+    app.history.push({ status: 'Withdrawn', date: today, note: withdrawnReason })
     return app
   },
 
-  resetApplicationStatus(studentId, applicationId, status = 'applied') {
+  async resetApplicationStatus(studentId, applicationId, status = APPLICATION_STATUS.APPLIED) {
+    assertProductionDatabase()
     if (!studentId) return null
-    const data = readData()
-    if (!data.applications[studentId]) return null
-    const app = data.applications[studentId].find((a) => a.id === applicationId)
-    if (app) {
-      app.status = status
-      app.statusLabel = status === 'applied' ? 'Applied' : status
-      writeData(data)
+    const canonical = normalizeApplicationStatus(status) || APPLICATION_STATUS.APPLIED
+
+    if (isDatabaseConnected()) {
+      const doc = await Application.findOneAndUpdate(
+        { id: applicationId, studentId },
+        { $set: { status: canonical } },
+        { new: true }
+      ).lean()
+      return mapApplicationDocToStudentView(doc)
     }
-    return app
+
+    const app = (memoryData.applications[studentId] || []).find((a) => a.id === applicationId)
+    if (app) {
+      app.status = canonical
+      app.statusLabel = getApplicationStatusLabel(canonical)
+    }
+    return app || null
   },
 
-  getApplicationStats(studentId) {
+  async getApplicationStats(studentId) {
+    assertProductionDatabase()
     if (!studentId) {
       return { total: 0, underReview: 0, shortlisted: 0, interviews: 0, selected: 0, rejected: 0, withdrawn: 0 }
     }
-    const data = readData()
-    const all = data.applications[studentId] || []
+    const all = await this.getApplications(studentId)
 
     return {
       total: all.length,
-      underReview: all.filter((a) => a.status === 'in-review').length,
-      shortlisted: all.filter((a) => a.status === 'shortlisted').length,
-      interviews: all.filter((a) => a.status === 'interview').length,
-      selected: all.filter((a) => a.status === 'selected' || a.status === 'offer').length,
-      rejected: all.filter((a) => a.status === 'rejected').length,
-      withdrawn: all.filter((a) => a.status === 'withdrawn').length,
+      underReview: all.filter(
+        (a) => a.status === APPLICATION_STATUS.IN_REVIEW || a.status === APPLICATION_STATUS.APPLIED
+      ).length,
+      shortlisted: all.filter((a) => a.status === APPLICATION_STATUS.SHORTLISTED).length,
+      interviews: all.filter((a) => a.status === APPLICATION_STATUS.INTERVIEW).length,
+      selected: all.filter(
+        (a) => a.status === APPLICATION_STATUS.OFFER || a.status === APPLICATION_STATUS.HIRED
+      ).length,
+      rejected: all.filter((a) => a.status === APPLICATION_STATUS.REJECTED).length,
+      withdrawn: all.filter((a) => a.status === APPLICATION_STATUS.WITHDRAWN).length,
     }
   },
 
-  getStudentDashboardStats(studentId) {
+  async getStudentDashboardStats(studentId) {
+    assertProductionDatabase()
     if (!studentId) {
       return {
         totalApplications: 0,
@@ -385,170 +488,199 @@ export const studentStore = {
         savedJobs: 0,
       }
     }
-    const data = readData()
-    const studentApps = data.applications[studentId] || []
-    const studentSaved = data.savedJobs[studentId] || []
+
+    const [studentApps, studentSaved] = await Promise.all([
+      this.getApplications(studentId),
+      this.getSavedJobIds(studentId),
+    ])
 
     return {
       totalApplications: studentApps.length,
-      underReview: studentApps.filter((a) => a.status === 'in-review').length,
-      shortlisted: studentApps.filter((a) => a.status === 'shortlisted').length,
-      interviews: studentApps.filter((a) => a.status === 'interview').length,
+      underReview: studentApps.filter(
+        (a) => a.status === APPLICATION_STATUS.IN_REVIEW || a.status === APPLICATION_STATUS.APPLIED
+      ).length,
+      shortlisted: studentApps.filter((a) => a.status === APPLICATION_STATUS.SHORTLISTED).length,
+      interviews: studentApps.filter((a) => a.status === APPLICATION_STATUS.INTERVIEW).length,
       savedJobs: studentSaved.length,
     }
   },
 
-  updateApplicationStage(studentId, applicationId, newStage, note = '', changedBy = 'Recruiter') {
+  async updateApplicationStage(studentId, applicationId, newStage, note = '', changedBy = 'Recruiter') {
+    assertProductionDatabase()
     if (!studentId) return null
-    const data = readData()
-    if (!data.applications[studentId]) return null
-    const app = data.applications[studentId].find((a) => a.id === applicationId)
-    if (!app) return null
 
-    const stageMap = {
-      applied: { status: 'applied', label: 'Applied' },
-      'in-review': { status: 'in-review', label: 'Under Review' },
-      shortlisted: { status: 'shortlisted', label: 'Shortlisted' },
-      interview: { status: 'interview', label: 'Interview Scheduled' },
-      offer: { status: 'offer', label: 'Offer Extended' },
-      rejected: { status: 'rejected', label: 'Rejected' },
+    const canonical = normalizeApplicationStatus(newStage)
+    if (!canonical) {
+      throw new AppError(`Invalid application status '${newStage}'.`, 400, 'INVALID_APPLICATION_STATUS')
+    }
+    const label = getApplicationStatusLabel(canonical)
+    const today = formatDateGB(new Date())
+
+    if (isDatabaseConnected()) {
+      const doc = await Application.findOne({ id: applicationId, studentId })
+      if (!doc) return null
+      doc.status = canonical
+      doc.timeline.push({
+        status: label,
+        date: today,
+        note: note || `Updated by ${changedBy}`,
+      })
+      await doc.save()
+      return mapApplicationDocToStudentView(doc.toObject())
     }
 
-    const stageInfo = stageMap[newStage.toLowerCase()] || { status: newStage, label: newStage }
-    app.status = stageInfo.status
-    app.statusLabel = stageInfo.label
-    app.latestUpdate = note || `Status updated to ${stageInfo.label}`
+    const app = (memoryData.applications[studentId] || []).find((a) => a.id === applicationId)
+    if (!app) return null
 
-    const today = new Date().toLocaleDateString('en-GB', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    })
-
+    app.status = canonical
+    app.statusLabel = label
+    app.latestUpdate = note || `Status updated to ${label}`
     if (!Array.isArray(app.history)) app.history = []
-    app.history.push({
-      status: stageInfo.label,
-      date: today,
-      note: note || `Updated by ${changedBy}`,
-    })
-
-    writeData(data)
+    app.history.push({ status: label, date: today, note: note || `Updated by ${changedBy}` })
     return app
   },
 
-  hasApplied(studentId, jobId) {
+  async hasApplied(studentId, jobId) {
+    assertProductionDatabase()
     if (!studentId) return false
-    const data = readData()
-    const studentApps = data.applications[studentId] || []
-    return studentApps.some((a) => a.jobId === jobId && a.status !== 'withdrawn')
+
+    if (isDatabaseConnected()) {
+      const count = await Application.countDocuments({
+        studentId,
+        jobId,
+        status: { $ne: APPLICATION_STATUS.WITHDRAWN },
+      })
+      return count > 0
+    }
+
+    const studentApps = memoryData.applications[studentId] || []
+    return studentApps.some(
+      (a) => a.jobId === jobId && normalizeApplicationStatus(a.status) !== APPLICATION_STATUS.WITHDRAWN
+    )
   },
 
-  applyToJob(studentId, job, payload = {}) {
+  async applyToJob(studentId, job, payload = {}) {
+    assertProductionDatabase()
     if (!studentId) {
-      const err = new Error('Authentication required')
-      err.status = 401
-      throw err
-    }
-    const data = readData()
-    if (!data.applications[studentId]) {
-      data.applications[studentId] = []
+      throw new AppError('Authentication required', 401, 'UNAUTHORIZED')
     }
 
-    // Check duplicate application
-    const existing = data.applications[studentId].find((a) => a.jobId === job.id && a.status !== 'withdrawn')
-    if (existing) {
-      const error = new Error('You have already submitted an application for this position.')
-      error.code = 'ALREADY_APPLIED'
-      error.status = 409
-      throw error
+    const alreadyApplied = await this.hasApplied(studentId, job.id)
+    if (alreadyApplied) {
+      throw new AppError(
+        'You have already submitted an application for this position.',
+        409,
+        'ALREADY_APPLIED'
+      )
     }
 
-    const today = new Date().toLocaleDateString('en-GB', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    })
+    const today = formatDateGB(new Date())
+    const appId = `app-${Date.now()}`
+    const studentProfile = await this.getProfile(studentId)
+    const studentUser = await (userStore.findById ? userStore.findById(studentId) : null)
 
     const newApp = {
-      id: `app-${Date.now()}`,
+      id: appId,
       jobId: job.id,
+      studentId,
+      recruiterId: job.recruiterId || 'usr_recruiter_meera',
       role: job.title,
+      jobTitle: job.title,
       company: job.company,
       logo: job.logo || (job.company ? job.company[0] : 'S'),
       appliedOn: today,
-      status: 'in-review',
-      statusLabel: 'Under Review',
+      status: APPLICATION_STATUS.IN_REVIEW,
+      statusLabel: getApplicationStatusLabel(APPLICATION_STATUS.IN_REVIEW),
       latestUpdate: 'Application submitted · Under initial screening',
       matchScore: job.matchScore || 90,
       stipend: job.stipend || 'Competitive',
       resumeName: payload.resumeName || 'Resume.pdf',
+      resumeUrl: payload.resumeUrl || '',
       coverLetter: payload.coverLetter || null,
       portfolioUrl: payload.portfolioUrl || null,
-      phone: payload.phone || null,
+      phone: payload.phone || studentProfile.phone || null,
       timeline: [
-        { step: 'Applied', date: today, done: true, current: true },
-        { step: 'In review', date: 'Pending', done: false },
-        { step: 'Interview', date: 'Pending', done: false },
-        { step: 'Decision', date: 'Pending', done: false },
+        { status: 'Applied', date: today, note: `Submitted with ${payload.resumeName || 'primary resume'}` },
+        { status: 'In Review', date: today, note: 'Queued for recruiter review' },
       ],
       history: [
         { status: 'Applied', date: today, note: `Submitted with ${payload.resumeName || 'primary resume'}` },
-        { status: 'Under Review', date: today, note: 'Queued for recruiter review' },
+        { status: 'In Review', date: today, note: 'Queued for recruiter review' },
       ],
       createdAt: new Date().toISOString(),
     }
 
-    data.applications[studentId].unshift(newApp)
-
-    if (!data.activity[studentId]) data.activity[studentId] = []
-    if (data.activity[studentId].length > 0) {
-      const last = data.activity[studentId][data.activity[studentId].length - 1]
-      last.applications = (last.applications || 0) + 1
-    }
-
-    writeData(data)
-
-    // Sync candidate record to recruiter store if role is owned by a recruiter
-    try {
-      if (job.recruiterId) {
-        const studentProfile = this.getProfile(studentId)
-        const studentUser = userStore.findById ? userStore.findById(studentId) : null
-        recruiterStore.recordApplication(job.recruiterId, {
-          id: newApp.id,
-          studentId,
-          candidateId: studentId,
-          candidateName: studentUser?.fullName || studentProfile.fullName || 'Candidate',
-          initials: studentProfile.initials || 'ST',
-          email: studentUser?.email || studentProfile.email || 'student@university.edu',
-          college: studentProfile.college || 'Engineering Institute',
-          graduationYear: studentProfile.classOf || 2026,
-          location: studentProfile.location || 'India',
-          roleApplied: job.title,
-          jobId: job.id,
-          appliedDate: today,
-          matchScore: job.matchScore || 90,
-          stage: 'applied',
-          stageLabel: 'Applied',
-          skills: studentProfile.skills?.map((s) => (typeof s === 'string' ? s : s.name)) || [],
-          resumeUrl: payload.resumeUrl || null,
-          resumeName: payload.resumeName || 'Resume.pdf',
-          notes: [],
-          statusHistory: [
-            {
-              stage: 'applied',
-              stageLabel: 'Applied',
-              changedAt: `${today}, 10:00 AM`,
-              changedBy: 'Candidate (Self)',
-              note: 'Application submitted with verified credentials.',
-            },
-          ],
-        })
+    if (isDatabaseConnected()) {
+      await Application.create({
+        id: appId,
+        jobId: job.id,
+        studentId,
+        recruiterId: job.recruiterId || 'usr_recruiter_meera',
+        studentName: studentUser?.fullName || studentProfile.fullName || 'Candidate',
+        studentEmail: studentUser?.email || studentProfile.email || '',
+        studentPhone: payload.phone || studentProfile.phone || '',
+        jobTitle: job.title,
+        company: job.company,
+        resumeUrl: payload.resumeUrl || '',
+        resumeName: payload.resumeName || 'Resume.pdf',
+        status: APPLICATION_STATUS.IN_REVIEW,
+        appliedAt: new Date(),
+        timeline: newApp.timeline,
+        notes: [],
+        interview: null,
+      })
+    } else {
+      if (!memoryData.applications[studentId]) {
+        memoryData.applications[studentId] = []
       }
-    } catch (recErr) {
-      console.warn('Could not record application in recruiter store:', recErr.message)
+      memoryData.applications[studentId].unshift(newApp)
+
+      if (!memoryData.activity[studentId]) memoryData.activity[studentId] = []
+      if (memoryData.activity[studentId].length > 0) {
+        const last = memoryData.activity[studentId][memoryData.activity[studentId].length - 1]
+        last.applications = (last.applications || 0) + 1
+      }
+
+      // Sync candidate record to recruiter in-memory store for non-DB test mode
+      try {
+        if (job.recruiterId) {
+          await recruiterStore.recordApplication(job.recruiterId, {
+            id: newApp.id,
+            studentId,
+            candidateId: studentId,
+            candidateName: studentUser?.fullName || studentProfile.fullName || 'Candidate',
+            initials: studentProfile.initials || 'ST',
+            email: studentUser?.email || studentProfile.email || 'student@university.edu',
+            college: studentProfile.college || 'Engineering Institute',
+            graduationYear: studentProfile.classOf || 2026,
+            location: studentProfile.location || 'India',
+            roleApplied: job.title,
+            jobId: job.id,
+            appliedDate: today,
+            matchScore: job.matchScore || 90,
+            stage: APPLICATION_STATUS.APPLIED,
+            stageLabel: getApplicationStatusLabel(APPLICATION_STATUS.APPLIED),
+            skills: studentProfile.skills?.map((s) => (typeof s === 'string' ? s : s.name)) || [],
+            resumeUrl: payload.resumeUrl || null,
+            resumeName: payload.resumeName || 'Resume.pdf',
+            notes: [],
+            statusHistory: [
+              {
+                stage: APPLICATION_STATUS.APPLIED,
+                stageLabel: getApplicationStatusLabel(APPLICATION_STATUS.APPLIED),
+                changedAt: `${today}, 10:00 AM`,
+                changedBy: 'Candidate (Self)',
+                note: 'Application submitted with verified credentials.',
+              },
+            ],
+          })
+        }
+      } catch (recErr) {
+        console.warn('Could not record application in recruiter store:', recErr.message)
+      }
     }
 
-    // Send notifications for successful application submission
+    // Trigger notifications & confirmation email
     try {
       notificationStore.createNotification({
         userId: studentId,
@@ -570,20 +702,20 @@ export const studentStore = {
         })
       }
 
-      // Dispatch confirmation email to applicant
-      const studentUser = userStore.findById ? userStore.findById(studentId) : null
       const studentEmail = studentUser?.email || payload.email || 'candidate@skillbridge.io'
       const studentName = studentUser?.fullName || payload.name || 'Candidate'
 
-      emailService.sendApplicationSubmissionEmail({
-        studentName,
-        email: studentEmail,
-        role: job.title,
-        company: job.company,
-        appliedDate: today,
-        resumeName: payload.resumeName || 'Verified_Resume.pdf',
-        applicationId: newApp.id,
-      }).catch((err) => console.warn('Could not dispatch application confirmation email:', err.message))
+      emailService
+        .sendApplicationSubmissionEmail({
+          studentName,
+          email: studentEmail,
+          role: job.title,
+          company: job.company,
+          appliedDate: today,
+          resumeName: payload.resumeName || 'Verified_Resume.pdf',
+          applicationId: newApp.id,
+        })
+        .catch((err) => console.warn('Could not dispatch application confirmation email:', err.message))
     } catch (e) {
       console.error('Error triggering application notification:', e)
     }
@@ -591,7 +723,8 @@ export const studentStore = {
     return newApp
   },
 
-  getSavedJobs(studentId, { search = '', type = 'all', sort = 'recent' } = {}) {
+  async getSavedJobs(studentId, { search = '', type = 'all', sort = 'recent' } = {}) {
+    assertProductionDatabase()
     if (!studentId) {
       return {
         jobs: [],
@@ -599,9 +732,11 @@ export const studentStore = {
         counts: { all: 0, internships: 0, jobs: 0 },
       }
     }
-    const data = readData()
-    const savedJobIds = data.savedJobs[studentId] || []
-    const allJobs = jobStore.getAllJobs()
+
+    const [savedJobIds, allJobs] = await Promise.all([
+      this.getSavedJobIds(studentId),
+      jobStore.getAllJobs(),
+    ])
 
     const refDate = new Date('2026-11-01T00:00:00Z').getTime()
 
@@ -618,7 +753,6 @@ export const studentStore = {
         if (job.deadline) {
           const deadlineTime = new Date(job.deadline).getTime()
           const diffDays = Math.round((deadlineTime - refDate) / (1000 * 60 * 60 * 24))
-
           if (diffDays < 0) {
             deadlineStatus = 'closed'
             statusBadge = 'Applications closed'
@@ -646,26 +780,23 @@ export const studentStore = {
     const jobCount = jobs.filter((j) => j.type === 'Full-time' || j.type === 'Part-time').length
     const closingThisWeekCount = jobs.filter((j) => j.isClosingSoon).length
 
-    // Tab filtering
     if (type === 'internships') {
       jobs = jobs.filter((j) => j.type === 'Internship')
     } else if (type === 'jobs') {
       jobs = jobs.filter((j) => j.type === 'Full-time' || j.type === 'Part-time')
     }
 
-    // Search query
     if (search && search.trim()) {
       const q = search.trim().toLowerCase()
       jobs = jobs.filter(
         (j) =>
-          j.title.toLowerCase().includes(q) ||
-          j.company.toLowerCase().includes(q) ||
-          j.location.toLowerCase().includes(q) ||
+          (j.title || '').toLowerCase().includes(q) ||
+          (j.company || '').toLowerCase().includes(q) ||
+          (j.location || '').toLowerCase().includes(q) ||
           (j.skills && j.skills.some((s) => s.toLowerCase().includes(q)))
       )
     }
 
-    // Sorting
     if (sort === 'deadline') {
       jobs.sort((a, b) => new Date(a.deadline) - new Date(b.deadline))
     } else if (sort === 'match') {
@@ -687,84 +818,116 @@ export const studentStore = {
     }
   },
 
-  removeSavedJob(studentId, jobId) {
+  async removeSavedJob(studentId, jobId) {
+    assertProductionDatabase()
     if (!studentId) return { jobId, isSaved: false, savedCount: 0 }
-    const data = readData()
-    if (!data.savedJobs[studentId]) {
-      data.savedJobs[studentId] = []
+
+    if (isDatabaseConnected()) {
+      const doc = await StudentProfile.findOneAndUpdate(
+        { userId: studentId },
+        { $pull: { savedJobs: jobId } },
+        { new: true }
+      )
+        .select('savedJobs')
+        .lean()
+      return {
+        jobId,
+        isSaved: false,
+        savedCount: Array.isArray(doc?.savedJobs) ? doc.savedJobs.length : 0,
+      }
     }
-    const idx = data.savedJobs[studentId].indexOf(jobId)
+
+    if (!memoryData.savedJobs[studentId]) {
+      memoryData.savedJobs[studentId] = []
+    }
+    const idx = memoryData.savedJobs[studentId].indexOf(jobId)
     if (idx > -1) {
-      data.savedJobs[studentId].splice(idx, 1)
-      writeData(data)
+      memoryData.savedJobs[studentId].splice(idx, 1)
     }
     return {
       jobId,
       isSaved: false,
-      savedCount: data.savedJobs[studentId].length,
+      savedCount: memoryData.savedJobs[studentId].length,
     }
   },
 
-  getProfile(studentId) {
+  async getProfile(studentId) {
+    assertProductionDatabase()
     if (!studentId) return createDefaultProfile(null)
-    const data = readData()
-    let profile = data.profiles[studentId]
 
-    if (!profile || !profile.skills) {
-      profile = createDefaultProfile(studentId)
-      data.profiles[studentId] = profile
-      writeData(data)
+    if (isDatabaseConnected()) {
+      let doc = await StudentProfile.findOne({ userId: studentId }).lean()
+      if (!doc) {
+        const defaults = await createDefaultProfile(studentId)
+        const created = await StudentProfile.create(defaults)
+        doc = created.toObject()
+      }
+      doc.profileStrength = calculateProfileStrength(doc)
+      return doc
     }
 
+    let profile = memoryData.profiles[studentId]
+    if (!profile || !profile.skills) {
+      profile = await createDefaultProfile(studentId)
+      memoryData.profiles[studentId] = profile
+    }
     profile.profileStrength = calculateProfileStrength(profile)
     return profile
   },
 
-  updateProfile(studentId, updates = {}) {
+  async updateProfile(studentId, updates = {}) {
+    assertProductionDatabase()
     if (!studentId) {
-      const err = new Error('Authentication required')
-      err.status = 401
-      throw err
+      throw new AppError('Authentication required', 401, 'UNAUTHORIZED')
     }
-    const data = readData()
-    const current = data.profiles[studentId] || createDefaultProfile(studentId)
 
+    if (isDatabaseConnected()) {
+      const current = await this.getProfile(studentId)
+      const merged = {
+        ...current,
+        ...updates,
+        userId: studentId,
+      }
+      merged.profileStrength = calculateProfileStrength(merged)
+      const doc = await StudentProfile.findOneAndUpdate(
+        { userId: studentId },
+        { $set: merged },
+        { upsert: true, new: true }
+      ).lean()
+      return doc
+    }
+
+    const current = memoryData.profiles[studentId] || (await createDefaultProfile(studentId))
     const updated = {
       ...current,
       ...updates,
       updatedAt: new Date().toISOString(),
     }
-
     updated.profileStrength = calculateProfileStrength(updated)
-    data.profiles[studentId] = updated
-    writeData(data)
+    memoryData.profiles[studentId] = updated
     return updated
   },
 
-  getResumes(studentId) {
+  async getResumes(studentId) {
+    assertProductionDatabase()
     if (!studentId) return []
-    const profile = this.getProfile(studentId)
+    const profile = await this.getProfile(studentId)
     return profile.resumes || []
   },
 
-  addResume(studentId, resumeData) {
+  async addResume(studentId, resumeData) {
+    assertProductionDatabase()
     if (!studentId) {
-      const err = new Error('Authentication required')
-      err.status = 401
-      throw err
-    }
-    const data = readData()
-    const profile = this.getProfile(studentId)
-
-    if (!profile.resumes) {
-      profile.resumes = []
+      throw new AppError('Authentication required', 401, 'UNAUTHORIZED')
     }
 
-    const isFirst = profile.resumes.length === 0
-    const isDefault = resumeData.isDefault || isFirst
+    const profile = await this.getProfile(studentId)
+    const resumes = Array.isArray(profile.resumes) ? [...profile.resumes] : []
+    const isFirst = resumes.length === 0
+    const isDefault = Boolean(resumeData.isDefault || isFirst)
 
     if (isDefault) {
-      profile.resumes.forEach((r) => {
+      resumes.forEach((r) => {
         r.isDefault = false
       })
     }
@@ -775,156 +938,121 @@ export const studentStore = {
       originalName: resumeData.originalName || resumeData.name,
       fileSize: resumeData.fileSize || 102400,
       fileSizeFormatted: resumeData.fileSizeFormatted || '100 KB',
+      size: resumeData.fileSizeFormatted || '100 KB',
       fileType: resumeData.fileType || 'application/pdf',
-      uploadedAt: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
+      uploadedAt: formatDateGB(new Date()),
       url: resumeData.url || '',
       publicId: resumeData.publicId || '',
       isDefault,
     }
 
-    profile.resumes.unshift(newResume)
-    profile.resumeUploaded = true
-    profile.resumeFileName = newResume.name
-    profile.resumeUpdatedAt = `Updated ${newResume.uploadedAt} · ${newResume.fileSizeFormatted}`
-    profile.profileStrength = calculateProfileStrength(profile)
+    resumes.unshift(newResume)
+    await this.updateProfile(studentId, {
+      resumes,
+      resumeUploaded: true,
+      resumeFileName: newResume.name,
+      resumeUpdatedAt: `Updated ${newResume.uploadedAt} · ${newResume.fileSizeFormatted}`,
+    })
 
-    data.profiles[studentId] = profile
-    writeData(data)
     return newResume
   },
 
-  deleteResume(studentId, resumeId) {
+  async deleteResume(studentId, resumeId) {
+    assertProductionDatabase()
     if (!studentId) {
-      const err = new Error('Authentication required')
-      err.status = 401
-      throw err
-    }
-    const data = readData()
-    const profile = this.getProfile(studentId)
-
-    if (!profile.resumes || profile.resumes.length === 0) {
-      const err = new Error('Resume not found')
-      err.status = 404
-      throw err
+      throw new AppError('Authentication required', 401, 'UNAUTHORIZED')
     }
 
-    const index = profile.resumes.findIndex((r) => r.id === resumeId)
+    const profile = await this.getProfile(studentId)
+    const resumes = Array.isArray(profile.resumes) ? [...profile.resumes] : []
+    const index = resumes.findIndex((r) => r.id === resumeId)
     if (index === -1) {
-      const err = new Error('Resume not found')
-      err.status = 404
-      throw err
+      throw new AppError('Resume not found', 404, 'RESOURCE_NOT_FOUND')
     }
 
-    const deleted = profile.resumes.splice(index, 1)[0]
+    const deleted = resumes.splice(index, 1)[0]
+    let resumeUploaded = profile.resumeUploaded
+    let resumeFileName = profile.resumeFileName
+    let resumeUpdatedAt = profile.resumeUpdatedAt
 
-    if (deleted.isDefault && profile.resumes.length > 0) {
-      profile.resumes[0].isDefault = true
-      profile.resumeFileName = profile.resumes[0].name
-      profile.resumeUpdatedAt = `Updated ${profile.resumes[0].uploadedAt} · ${profile.resumes[0].fileSizeFormatted}`
-    } else if (profile.resumes.length === 0) {
-      profile.resumeUploaded = false
-      profile.resumeFileName = null
-      profile.resumeUpdatedAt = null
+    if (deleted.isDefault && resumes.length > 0) {
+      resumes[0].isDefault = true
+      resumeFileName = resumes[0].name
+      resumeUpdatedAt = `Updated ${resumes[0].uploadedAt} · ${resumes[0].fileSizeFormatted || resumes[0].size || ''}`
+    } else if (resumes.length === 0) {
+      resumeUploaded = false
+      resumeFileName = null
+      resumeUpdatedAt = null
     }
 
-    profile.profileStrength = calculateProfileStrength(profile)
-    data.profiles[studentId] = profile
-    writeData(data)
+    await this.updateProfile(studentId, {
+      resumes,
+      resumeUploaded,
+      resumeFileName,
+      resumeUpdatedAt,
+    })
+
     return { success: true, deletedResumeId: resumeId }
   },
 
-  setDefaultResume(studentId, resumeId) {
+  async setDefaultResume(studentId, resumeId) {
+    assertProductionDatabase()
     if (!studentId) {
-      const err = new Error('Authentication required')
-      err.status = 401
-      throw err
-    }
-    const data = readData()
-    const profile = this.getProfile(studentId)
-
-    if (!profile.resumes) {
-      const err = new Error('Resume not found')
-      err.status = 404
-      throw err
+      throw new AppError('Authentication required', 401, 'UNAUTHORIZED')
     }
 
-    const target = profile.resumes.find((r) => r.id === resumeId)
+    const profile = await this.getProfile(studentId)
+    const resumes = Array.isArray(profile.resumes) ? [...profile.resumes] : []
+    const target = resumes.find((r) => r.id === resumeId)
     if (!target) {
-      const err = new Error('Resume not found')
-      err.status = 404
-      throw err
+      throw new AppError('Resume not found', 404, 'RESOURCE_NOT_FOUND')
     }
 
-    profile.resumes.forEach((r) => {
+    resumes.forEach((r) => {
       r.isDefault = r.id === resumeId
     })
 
-    profile.resumeFileName = target.name
-    profile.resumeUpdatedAt = `Updated ${target.uploadedAt} · ${target.fileSizeFormatted}`
+    await this.updateProfile(studentId, {
+      resumes,
+      resumeFileName: target.name,
+      resumeUpdatedAt: `Updated ${target.uploadedAt} · ${target.fileSizeFormatted || target.size || ''}`,
+    })
 
-    data.profiles[studentId] = profile
-    writeData(data)
     return target
   },
 
-  /**
-   * Permanently delete all student personal records, applications, saved jobs, and resumes
-   */
-  deleteStudentData(studentId, email = null) {
+  async deleteStudentData(studentId, email = null) {
+    assertProductionDatabase()
     if (!studentId) return { resumes: [], avatarUrl: null }
-    const data = readData()
 
-    // 1. Collect resumes and avatar for Cloudinary cleanup
-    const profile = data.profiles[studentId] || {}
-    const studentResumes = data.resumes?.[studentId] || profile.resumes || []
+    if (isDatabaseConnected()) {
+      const profile = await StudentProfile.findOne({ userId: studentId }).lean()
+      const studentResumes = profile?.resumes || []
+      const avatarUrl = profile?.avatarUrl || null
+
+      await Promise.all([
+        StudentProfile.deleteOne({ userId: studentId }),
+        Application.deleteMany({ studentId }),
+      ])
+
+      return { resumes: studentResumes, avatarUrl }
+    }
+
+    const profile = memoryData.profiles[studentId] || {}
+    const studentResumes = memoryData.resumes?.[studentId] || profile.resumes || []
     const avatarUrl = profile.avatarUrl || null
 
-    // 2. Remove all personal student records from student data store
-    delete data.savedJobs[studentId]
-    delete data.applications[studentId]
-    delete data.profiles[studentId]
-    delete data.activity[studentId]
-    delete data.resumes[studentId]
-    writeData(data)
+    delete memoryData.savedJobs[studentId]
+    delete memoryData.applications[studentId]
+    delete memoryData.profiles[studentId]
+    delete memoryData.activity[studentId]
+    delete memoryData.resumes[studentId]
 
-    // 3. Clean up candidate records in recruiter pipelines to ensure no orphaned personal records
-    try {
-      const RECRUITER_DATA_FILE = path.join(DATA_DIR, 'recruiterData.json')
-      if (fs.existsSync(RECRUITER_DATA_FILE)) {
-        const recRaw = fs.readFileSync(RECRUITER_DATA_FILE, 'utf-8')
-        const recData = JSON.parse(recRaw)
-        let changed = false
-
-        if (recData.applications) {
-          for (const recId in recData.applications) {
-            if (Array.isArray(recData.applications[recId])) {
-              const beforeCount = recData.applications[recId].length
-              recData.applications[recId] = recData.applications[recId].filter((cand) => {
-                const isMatch =
-                  cand.candidateId === studentId ||
-                  cand.studentId === studentId ||
-                  cand.userId === studentId ||
-                  (email && cand.email && cand.email.toLowerCase() === email.toLowerCase())
-                return !isMatch
-              })
-              if (recData.applications[recId].length !== beforeCount) {
-                changed = true
-              }
-            }
-          }
-        }
-
-        if (changed) {
-          fs.writeFileSync(RECRUITER_DATA_FILE, JSON.stringify(recData, null, 2), 'utf-8')
-        }
-      }
-    } catch (err) {
-      console.warn('Could not clean up candidate records from recruiterData.json:', err.message)
+    // Clean up in-memory recruiter pipeline references without touching disk
+    if (recruiterStore.removeStudentApplications) {
+      await recruiterStore.removeStudentApplications(studentId, email)
     }
 
-    return {
-      resumes: studentResumes,
-      avatarUrl,
-    }
+    return { resumes: studentResumes, avatarUrl }
   },
 }

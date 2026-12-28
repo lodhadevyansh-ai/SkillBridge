@@ -90,6 +90,23 @@ export function isDatabaseConnected() {
   return isConnected && mongoose.connection.readyState === 1
 }
 
+/**
+ * Enforces that MongoDB is connected in production before executing any store operation.
+ * Throws a 503 operational AppError instead of silently falling back to in-memory/JSON data.
+ */
+export function assertProductionDatabase() {
+  if (process.env.NODE_ENV === 'production' && !isDatabaseConnected()) {
+    const err = new Error(
+      'Database unavailable. Operation cannot proceed in production without an active MongoDB connection.'
+    )
+    err.status = 503
+    err.statusCode = 503
+    err.code = 'DATABASE_UNAVAILABLE'
+    err.isOperational = true
+    throw err
+  }
+}
+
 export function getConnectionState() {
   const states = {
     0: 'disconnected',

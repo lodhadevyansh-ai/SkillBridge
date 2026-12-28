@@ -100,7 +100,7 @@ export async function seedMongoIfEmpty() {
     const jobCount = await Job.countDocuments()
     if (jobCount === 0) {
       console.log('🌱 [MongoDB] Seeding initial job catalog...')
-      const initialJobs = jobStore.getAllJobs()
+      const initialJobs = await jobStore.getAllJobs()
       if (initialJobs && initialJobs.length > 0) {
         const jobsToInsert = initialJobs.map((j) => ({
           id: j.id,

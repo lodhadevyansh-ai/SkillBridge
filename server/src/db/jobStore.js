@@ -1,16 +1,6 @@
-import fs from 'fs'
-import path from 'path'
-import { fileURLToPath } from 'url'
+import { Job } from '../models/Job.js'
+import { isDatabaseConnected, assertProductionDatabase } from '../config/database.js'
 import { studentStore } from './studentStore.js'
-
-const __filename = fileURLToPath(import.meta.url)
-const __dirname = path.dirname(__filename)
-const DATA_DIR = path.join(__dirname, '..', '..', 'data')
-const JOBS_FILE = path.join(DATA_DIR, 'jobs.json')
-
-if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true })
-}
 
 const SEED_JOBS = [
   {
@@ -479,33 +469,118 @@ const SEED_JOBS = [
   },
 ]
 
-function readJobs() {
-  try {
-    if (!fs.existsSync(JOBS_FILE)) {
-      fs.writeFileSync(JOBS_FILE, JSON.stringify(SEED_JOBS, null, 2), 'utf-8')
-      return [...SEED_JOBS]
-    }
-    const raw = fs.readFileSync(JOBS_FILE, 'utf-8')
-    return JSON.parse(raw)
-  } catch (err) {
-    console.error('Error reading jobs file:', err)
-    return [...SEED_JOBS]
+let memoryJobs = null
+
+function getMemoryJobs() {
+  if (!memoryJobs) {
+    memoryJobs = SEED_JOBS.map((j) => ({ ...j }))
+  }
+  return memoryJobs
+}
+
+function normalizeJobDoc(doc) {
+  if (!doc) return null
+  const createdMs = doc.createdAt ? new Date(doc.createdAt).getTime() : Date.now()
+  const computedHours = Math.max(1, Math.round((Date.now() - createdMs) / (1000 * 60 * 60)))
+  const expLower = (doc.experience || '').toLowerCase()
+  const experienceCategory =
+    doc.experienceCategory ||
+    (expLower.includes('1-2') || expLower.includes('1–2') || expLower.includes('2')
+      ? '1-2-years'
+      : 'entry-level')
+  const salaryMin = doc.salaryMin ?? doc.minSalary ?? 0
+
+  return {
+    ...doc,
+    id: doc.id || (doc._id ? doc._id.toString() : ''),
+    salaryMin,
+    minSalary: doc.minSalary ?? salaryMin,
+    skills: Array.isArray(doc.skills) ? doc.skills : [],
+    requirements: Array.isArray(doc.requirements) ? doc.requirements : [],
+    experienceCategory,
+    locationCategory:
+      doc.locationCategory ||
+      (doc.location ? doc.location.split(',')[0].trim().toLowerCase() : 'remote'),
+    postedHoursAgo: doc.postedHoursAgo ?? computedHours,
+    matchScore: doc.matchScore ?? 85,
   }
 }
 
 export const jobStore = {
-  getAllJobs() {
-    return readJobs()
+  async getAllJobs() {
+    assertProductionDatabase()
+
+    if (isDatabaseConnected()) {
+      const docs = await Job.find({ status: { $ne: 'Draft' } })
+        .sort({ createdAt: -1 })
+        .lean()
+      return docs.map(normalizeJobDoc)
+    }
+
+    return getMemoryJobs()
   },
 
-  getJobById(id, studentId = null) {
-    const jobs = readJobs()
-    const job = jobs.find((j) => j.id === id)
+  async upsertJob(jobData) {
+    assertProductionDatabase()
+
+    if (isDatabaseConnected()) {
+      const doc = await Job.findOneAndUpdate(
+        { id: jobData.id },
+        {
+          $set: {
+            ...jobData,
+            minSalary: jobData.minSalary ?? jobData.salaryMin ?? 0,
+          },
+        },
+        { upsert: true, new: true }
+      ).lean()
+      return normalizeJobDoc(doc)
+    }
+
+    const jobs = getMemoryJobs()
+    const idx = jobs.findIndex((j) => j.id === jobData.id)
+    if (idx !== -1) {
+      jobs[idx] = { ...jobs[idx], ...jobData }
+      return jobs[idx]
+    }
+    const created = { ...jobData }
+    jobs.unshift(created)
+    return created
+  },
+
+  async removeJobById(id) {
+    assertProductionDatabase()
+
+    if (isDatabaseConnected()) {
+      await Job.deleteOne({ id })
+      return true
+    }
+
+    const jobs = getMemoryJobs()
+    const idx = jobs.findIndex((j) => j.id === id)
+    if (idx !== -1) {
+      jobs.splice(idx, 1)
+      return true
+    }
+    return false
+  },
+
+  async getJobById(id, studentId = null) {
+    assertProductionDatabase()
+
+    let job = null
+    if (isDatabaseConnected()) {
+      const doc = await Job.findOne({ id }).lean()
+      job = normalizeJobDoc(doc)
+    } else {
+      job = getMemoryJobs().find((j) => j.id === id) || null
+    }
+
     if (!job) return null
 
-    // Check if saved by student
-    const isSaved = studentId ? studentStore.hasSavedJob(studentId, id) : false
-    const hasApplied = studentId ? studentStore.hasApplied(studentId, id) : false
+    // Check if saved or applied by student
+    const isSaved = studentId ? await studentStore.hasSavedJob(studentId, id) : false
+    const hasApplied = studentId ? await studentStore.hasApplied(studentId, id) : false
 
     return {
       ...job,
@@ -517,7 +592,7 @@ export const jobStore = {
   /**
    * Search, filter, sort, and paginate jobs
    */
-  filterJobs({
+  async filterJobs({
     search = '',
     location = 'all',
     type = 'all', // all | internship | full-time | part-time (can be comma-separated)
@@ -530,22 +605,28 @@ export const jobStore = {
     limit = 6,
     studentId = null,
   }) {
-    const allJobs = readJobs()
+    const allJobs = await this.getAllJobs()
 
     // Retrieve student's saved job IDs
-    const savedJobIds = studentId && studentStore.getSavedJobIds
-      ? new Set(studentStore.getSavedJobIds(studentId))
-      : new Set()
+    const savedIdsList =
+      studentId && studentStore.getSavedJobIds
+        ? await studentStore.getSavedJobIds(studentId)
+        : []
+    const savedJobIds = new Set(savedIdsList)
 
     // Calculate total counts for filter facet badges before global filter
     const counts = {
       all: allJobs.length,
-      internships: allJobs.filter((j) => j.type.toLowerCase().includes('intern')).length,
-      fullTime: allJobs.filter((j) => j.type.toLowerCase().includes('full-time')).length,
-      partTime: allJobs.filter((j) => j.type.toLowerCase().includes('part-time')).length,
-      remote: allJobs.filter((j) => j.arrangement.toLowerCase() === 'remote').length,
-      hybrid: allJobs.filter((j) => j.arrangement.toLowerCase() === 'hybrid').length,
-      onSite: allJobs.filter((j) => j.arrangement.toLowerCase().includes('on-site') || j.arrangement.toLowerCase().includes('onsite')).length,
+      internships: allJobs.filter((j) => (j.type || '').toLowerCase().includes('intern')).length,
+      fullTime: allJobs.filter((j) => (j.type || '').toLowerCase().includes('full-time')).length,
+      partTime: allJobs.filter((j) => (j.type || '').toLowerCase().includes('part-time')).length,
+      remote: allJobs.filter((j) => (j.arrangement || '').toLowerCase() === 'remote').length,
+      hybrid: allJobs.filter((j) => (j.arrangement || '').toLowerCase() === 'hybrid').length,
+      onSite: allJobs.filter(
+        (j) =>
+          (j.arrangement || '').toLowerCase().includes('on-site') ||
+          (j.arrangement || '').toLowerCase().includes('onsite')
+      ).length,
       entryLevel: allJobs.filter((j) => j.experienceCategory === 'entry-level').length,
       oneToTwoYears: allJobs.filter((j) => j.experienceCategory === '1-2-years').length,
     }
@@ -555,10 +636,10 @@ export const jobStore = {
       // 1. Text Search (Debounced on client)
       if (search && search.trim() !== '') {
         const query = search.trim().toLowerCase()
-        const matchesTitle = job.title.toLowerCase().includes(query)
-        const matchesCompany = job.company.toLowerCase().includes(query)
-        const matchesSkills = job.skills.some((s) => s.toLowerCase().includes(query))
-        const matchesLocation = job.location.toLowerCase().includes(query)
+        const matchesTitle = (job.title || '').toLowerCase().includes(query)
+        const matchesCompany = (job.company || '').toLowerCase().includes(query)
+        const matchesSkills = (job.skills || []).some((s) => s.toLowerCase().includes(query))
+        const matchesLocation = (job.location || '').toLowerCase().includes(query)
         const matchesDescription = (job.description || '').toLowerCase().includes(query)
         if (!matchesTitle && !matchesCompany && !matchesSkills && !matchesLocation && !matchesDescription) {
           return false
@@ -569,10 +650,16 @@ export const jobStore = {
       if (location && location !== 'all') {
         const loc = location.toLowerCase()
         if (loc === 'remote') {
-          if (job.arrangement.toLowerCase() !== 'remote' && !job.location.toLowerCase().includes('remote')) {
+          if (
+            (job.arrangement || '').toLowerCase() !== 'remote' &&
+            !(job.location || '').toLowerCase().includes('remote')
+          ) {
             return false
           }
-        } else if (!job.location.toLowerCase().includes(loc) && job.locationCategory !== loc) {
+        } else if (
+          !(job.location || '').toLowerCase().includes(loc) &&
+          job.locationCategory !== loc
+        ) {
           return false
         }
       }
@@ -581,9 +668,9 @@ export const jobStore = {
       if (type && type !== 'all') {
         const types = type.toLowerCase().split(',').map((t) => t.trim())
         const matchesType = types.some((t) => {
-          if (t === 'internship' || t === 'internships') return job.type.toLowerCase().includes('intern')
-          if (t === 'full-time' || t === 'fulltime' || t === 'jobs') return job.type.toLowerCase().includes('full')
-          if (t === 'part-time' || t === 'parttime') return job.type.toLowerCase().includes('part')
+          if (t === 'internship' || t === 'internships') return (job.type || '').toLowerCase().includes('intern')
+          if (t === 'full-time' || t === 'fulltime' || t === 'jobs') return (job.type || '').toLowerCase().includes('full')
+          if (t === 'part-time' || t === 'parttime') return (job.type || '').toLowerCase().includes('part')
           return false
         })
         if (!matchesType) return false
@@ -593,9 +680,14 @@ export const jobStore = {
       if (arrangement && arrangement !== 'all') {
         const arrangements = arrangement.toLowerCase().split(',').map((a) => a.trim())
         const matchesArrangement = arrangements.some((a) => {
-          if (a === 'remote') return job.arrangement.toLowerCase() === 'remote'
-          if (a === 'hybrid') return job.arrangement.toLowerCase() === 'hybrid'
-          if (a === 'on-site' || a === 'onsite') return job.arrangement.toLowerCase().includes('on-site') || job.arrangement.toLowerCase().includes('onsite')
+          if (a === 'remote') return (job.arrangement || '').toLowerCase() === 'remote'
+          if (a === 'hybrid') return (job.arrangement || '').toLowerCase() === 'hybrid'
+          if (a === 'on-site' || a === 'onsite') {
+            return (
+              (job.arrangement || '').toLowerCase().includes('on-site') ||
+              (job.arrangement || '').toLowerCase().includes('onsite')
+            )
+          }
           return false
         })
         if (!matchesArrangement) return false
@@ -615,13 +707,13 @@ export const jobStore = {
       // 6. Minimum Salary / Stipend
       const parsedMinSalary = Number(minSalary) || 0
       if (parsedMinSalary > 0) {
-        if (job.salaryMin < parsedMinSalary) return false
+        if ((job.salaryMin ?? job.minSalary ?? 0) < parsedMinSalary) return false
       }
 
       // 7. Date Posted Within
       if (postedWithin && postedWithin !== 'all') {
-        if (postedWithin === '24h' && job.postedHoursAgo > 24) return false
-        if (postedWithin === 'week' && job.postedHoursAgo > 168) return false
+        if (postedWithin === '24h' && (job.postedHoursAgo || 0) > 24) return false
+        if (postedWithin === 'week' && (job.postedHoursAgo || 0) > 168) return false
       }
 
       return true
@@ -638,7 +730,6 @@ export const jobStore = {
       if (sort === 'match') {
         return (b.matchScore || 0) - (a.matchScore || 0)
       }
-      // 'recommended' is default (combines match score & freshness)
       return (b.matchScore || 0) - (a.matchScore || 0)
     })
 

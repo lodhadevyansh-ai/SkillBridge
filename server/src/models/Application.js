@@ -1,4 +1,9 @@
 import mongoose from 'mongoose'
+import {
+  APPLICATION_STATUS,
+  CANONICAL_APPLICATION_STATUSES,
+  normalizeApplicationStatus,
+} from '../constants/applicationStatus.js'
 
 const noteSchema = new mongoose.Schema(
   {
@@ -64,8 +69,9 @@ const applicationSchema = new mongoose.Schema(
     resumeName: { type: String, default: '' },
     status: {
       type: String,
-      enum: ['Applied', 'Shortlisted', 'Interview', 'Rejected', 'Withdrawn', 'Hired'],
-      default: 'Applied',
+      enum: CANONICAL_APPLICATION_STATUSES,
+      default: APPLICATION_STATUS.APPLIED,
+      set: (value) => normalizeApplicationStatus(value) || value,
       index: true,
     },
     appliedAt: {

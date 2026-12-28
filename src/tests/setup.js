@@ -145,17 +145,21 @@ vi.mock('../services/analyticsService', () => ({
   },
 }))
 
-// Safety net: Mock apiClient to ensure no raw HTTP calls leak through
-vi.mock('../services/apiClient', () => ({
-  apiClient: {
-    get: vi.fn().mockResolvedValue({ data: { success: true, data: {} } }),
-    post: vi.fn().mockResolvedValue({ data: { success: true, data: {} } }),
-    put: vi.fn().mockResolvedValue({ data: { success: true, data: {} } }),
-    patch: vi.fn().mockResolvedValue({ data: { success: true, data: {} } }),
-    delete: vi.fn().mockResolvedValue({ data: { success: true, data: {} } }),
-    interceptors: {
-      request: { use: vi.fn() },
-      response: { use: vi.fn() },
+// Safety net: Mock apiClient HTTP methods to ensure no raw HTTP calls leak through while preserving token storage helpers
+vi.mock('../services/apiClient', async (importOriginal) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    apiClient: {
+      get: vi.fn().mockResolvedValue({ data: { success: true, data: {} } }),
+      post: vi.fn().mockResolvedValue({ data: { success: true, data: {} } }),
+      put: vi.fn().mockResolvedValue({ data: { success: true, data: {} } }),
+      patch: vi.fn().mockResolvedValue({ data: { success: true, data: {} } }),
+      delete: vi.fn().mockResolvedValue({ data: { success: true, data: {} } }),
+      interceptors: {
+        request: { use: vi.fn() },
+        response: { use: vi.fn() },
+      },
     },
-  },
-}))
+  }
+})
