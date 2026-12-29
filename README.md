@@ -172,25 +172,48 @@ SkillBridge provides an interactive OpenAPI 3.1 documentation interface covering
 
 ## Testing & Quality Assurance
 
-### Frontend Verification
+SkillBridge uses **Vitest** with **V8 coverage enforcement** across both frontend and backend, backed by an isolated in-memory MongoDB replica set (`MongoMemoryReplSet`) so tests never connect to production databases or mutate `server/data/*.json`.
+
+### Frontend Commands
 ```bash
-# Run Vitest unit & component tests
+# Run frontend unit, component & integration tests (52 tests)
 npm test
+
+# Run frontend tests with V8 coverage (enforces >= 70% line coverage)
+npm run test:coverage
 
 # Run ESLint validation
 npm run lint
 
-# Run production build
+# Run production Vite build
 npm run build
 ```
 
-### Backend Verification
+### Backend Commands
 ```bash
-cd server
+# Run isolated backend Vitest suites against MongoMemoryReplSet (87 tests)
+npm --prefix server test
 
-# Run backend test suite (unit, integration & security suites)
-npm test
+# Run backend tests with V8 coverage (enforces >= 75% lines & statements)
+npm --prefix server run test:coverage
+
+# Run dedicated ACID transaction & rollback tests
+npm --prefix server exec vitest -- run tests/transactions.test.js
+
+# Validate OpenAPI 3.1 spec & 100% route coverage
+npm --prefix server run docs:validate
 ```
+
+### Combined Root Commands
+```bash
+# Run both frontend and backend Vitest suites
+npm run test:all
+```
+
+### Isolated MongoDB Replica Set & Coverage Reports
+- **Replica-Set Environment:** `server/tests/globalSetup.js` boots one isolated `MongoMemoryReplSet` (WiredTiger) per test run; each suite connects to its own isolated database via `server/tests/setup.js` (with `assertSafeTestUri` blocking any non-local / Atlas URI) and clears collections between tests while preserving indexes.
+- **Coverage Reports:** Generated in `coverage/` (frontend) and `server/coverage/` (backend) in text, HTML (`index.html`), and `lcov.info` formats.
+- **CI Pipeline (`.github/workflows/ci.yml`):** Automatically runs `npm run lint`, `npm run test:coverage`, `npm run build`, `npm --prefix server run docs:validate`, and `npm --prefix server run test:coverage`, uploading both coverage reports as GitHub Actions artifacts.
 
 ### Health Check Endpoint
 Once deployed, verify your service status:

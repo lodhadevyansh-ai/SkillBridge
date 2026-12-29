@@ -9,6 +9,10 @@
     "build": "vite build",
     "lint": "eslint .",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "test:backend": "npm --prefix server test",
+    "test:backend:coverage": "npm --prefix server run test:coverage",
+    "test:all": "npm test && npm --prefix server test",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -30,6 +34,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.2",
+    "@vitest/coverage-v8": "^5.0.5",
     "eslint": "^10.13.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.7",

@@ -73,7 +73,7 @@ export const apiClient = axios.create({
 })
 
 // Separate clean instance for refresh requests to avoid recursive interceptor loops
-const refreshClient = axios.create({
+export const refreshClient = axios.create({
   baseURL: API_BASE_URL,
   withCredentials: true,
   headers: {

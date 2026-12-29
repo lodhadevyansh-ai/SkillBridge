@@ -37,8 +37,16 @@ jobs:
       - name: Run ESLint Verification
         run: npm run lint
 
-      - name: Run Frontend Vitest Component & Unit Tests
-        run: npm run test
+      - name: Run Frontend Vitest Component & Integration Tests with Coverage
+        run: npm run test:coverage
+
+      - name: Upload Frontend Coverage Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-coverage-report
+          path: coverage/
+          retention-days: 7
 
       - name: Build Production Assets
         run: npm run build
@@ -83,8 +91,16 @@ jobs:
       - name: Validate OpenAPI 3.1 Specification & Route Coverage
         run: npm --prefix server run docs:validate
 
-      - name: Run Complete Backend Security & Regression Suite
-        run: npm --prefix server test
+      - name: Run Complete Backend Vitest Suite & Coverage (MongoMemoryReplSet)
+        run: npm --prefix server run test:coverage
+
+      - name: Upload Backend Coverage Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-coverage-report
+          path: server/coverage/
+          retention-days: 7
 
   deployment-readiness:
     name: Production Deployment Readiness Verification

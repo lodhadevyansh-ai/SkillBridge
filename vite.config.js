@@ -35,5 +35,30 @@ export default defineConfig({
     globals: true,
     setupFiles: './src/tests/setup.js',
     include: ['src/tests/**/*.{test,spec}.{js,jsx}'],
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'html', 'lcov'],
+      reportsDirectory: './coverage',
+      include: [
+        'src/services/apiClient.js',
+        'src/context/**/*.{js,jsx}',
+        'src/routes/**/*.{js,jsx}',
+        'src/hooks/**/*.{js,jsx}',
+        'src/constants/**/*.{js,jsx}',
+        'src/pages/public/ForgotPasswordPage.jsx',
+        'src/pages/public/ResetPasswordPage.jsx',
+        'src/pages/public/VerifyEmailPage.jsx',
+        'src/pages/public/LoginPage.jsx',
+        'src/pages/public/RegisterPage.jsx',
+      ],
+      exclude: [
+        'src/tests/**',
+        'src/main.jsx',
+        '**/*.config.*',
+      ],
+      thresholds: {
+        lines: 70,
+      },
+    },
   },
 })
