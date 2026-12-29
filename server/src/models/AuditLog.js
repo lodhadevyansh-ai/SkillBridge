@@ -57,6 +57,9 @@ const auditLogSchema = new mongoose.Schema(
 
 auditLogSchema.index({ timestamp: -1 })
 auditLogSchema.index({ actorId: 1, timestamp: -1 })
+// Phase 1.3 ESR compound indexes for resource-based and action-based audit queries
+auditLogSchema.index({ targetType: 1, targetId: 1, timestamp: -1 })
+auditLogSchema.index({ action: 1, timestamp: -1 })
 
 export const AuditLog = mongoose.models.AuditLog || mongoose.model('AuditLog', auditLogSchema)
 export default AuditLog

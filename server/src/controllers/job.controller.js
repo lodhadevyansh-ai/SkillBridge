@@ -131,6 +131,14 @@ export const applyToJob = asyncHandler(async (req, res) => {
     throw new AppError(`Opportunity with ID '${jobId}' does not exist.`, 404, 'RESOURCE_NOT_FOUND')
   }
 
+  if (job.isArchived || job.deletedAt || (job.status || '').toLowerCase() === 'closed') {
+    throw new AppError(
+      `This opportunity ('${job.title}') is archived or closed and is no longer accepting applications.`,
+      400,
+      'JOB_NOT_ACCEPTING_APPLICATIONS'
+    )
+  }
+
   if (!resumeName || typeof resumeName !== 'string' || !resumeName.trim()) {
     throw new AppError(
       'A valid resume selection or upload is required to submit an application.',

@@ -1,5 +1,8 @@
 import { Notification } from '../models/Notification.js'
 import { isDatabaseConnected } from '../config/database.js'
+import { parsePagination, buildPaginationMeta } from '../utils/pagination.js'
+
+const NOTIFICATION_PROJECTION = 'id userId type title message link read metadata createdAt'
 
 const INITIAL_NOTIFICATIONS = [
   // Recruiter Notifications (usr_recruiter_meera)
@@ -149,34 +152,72 @@ export const notificationStore = {
     return updatedCount
   },
 
+  async getNotificationsPaginated(userId, { page = 1, limit = 20 } = {}) {
+    const { page: safePage, limit: safeLimit, skip } = parsePagination({
+      page,
+      limit,
+      defaultLimit: 20,
+    })
+
+    if (isDatabaseConnected()) {
+      const [docs, total, unreadCount] = await Promise.all([
+        Notification.find({ userId })
+          .select(NOTIFICATION_PROJECTION)
+          .sort({ createdAt: -1 })
+          .skip(skip)
+          .limit(safeLimit)
+          .lean(),
+        Notification.countDocuments({ userId }),
+        Notification.countDocuments({ userId, read: false }),
+      ])
+      return {
+        notifications: docs,
+        unreadCount,
+        pagination: buildPaginationMeta({ page: safePage, limit: safeLimit, total }),
+      }
+    }
+
+    const base = this.getNotifications(userId)
+    const total = base.notifications.length
+    const paginated = base.notifications.slice(skip, skip + safeLimit)
+    return {
+      notifications: paginated,
+      unreadCount: base.unreadCount,
+      pagination: buildPaginationMeta({ page: safePage, limit: safeLimit, total }),
+    }
+  },
+
   /**
-   * Create a new notification
+   * Create a new notification (supports optional MongoDB session for ACID transactions)
    */
-  createNotification({ userId, type, title, message, link = null, metadata = {} }) {
+  createNotification({ userId, type, title, message, link = null, metadata = {}, session = null }) {
     if (!userId || !title || !message) {
       throw new Error('userId, title, and message are required to create a notification')
     }
 
-    const all = readData()
     const newNotif = {
       id: `notif-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
       userId,
       type: type || 'general',
       title,
       message,
-      link,
+      link: link || '',
       read: false,
       createdAt: new Date().toISOString(),
       metadata,
     }
 
-    all.unshift(newNotif)
-    writeData(all)
-
     if (isDatabaseConnected()) {
+      if (session) {
+        return Notification.create([newNotif], { session }).then((docs) => docs[0])
+      }
       Notification.create(newNotif).catch(() => {})
+      return newNotif
     }
 
+    const all = readData()
+    all.unshift(newNotif)
+    writeData(all)
     return newNotif
   },
 

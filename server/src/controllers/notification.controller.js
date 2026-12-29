@@ -1,48 +1,39 @@
 import { notificationStore } from '../db/notificationStore.js'
+import { asyncHandler } from '../middleware/asyncHandler.js'
 
-export const getNotifications = (req, res, next) => {
-  try {
-    const userId = req.user.id
-    const data = notificationStore.getNotifications(userId)
-    res.json({
-      success: true,
-      notifications: data.notifications,
-      unreadCount: data.unreadCount,
-    })
-  } catch (err) {
-    next(err)
-  }
-}
+export const getNotifications = asyncHandler(async (req, res) => {
+  const userId = req.user.id
+  const { page, limit } = req.query
+  const data = await notificationStore.getNotificationsPaginated(userId, { page, limit })
 
-export const markNotificationAsRead = (req, res, next) => {
-  try {
-    const userId = req.user.id
-    const { id } = req.params
-    const updated = notificationStore.markAsRead(userId, id)
-    const { unreadCount } = notificationStore.getNotifications(userId)
+  res.json({
+    success: true,
+    notifications: data.notifications,
+    unreadCount: data.unreadCount,
+    pagination: data.pagination,
+  })
+})
 
-    res.json({
-      success: true,
-      notification: updated,
-      unreadCount,
-    })
-  } catch (err) {
-    next(err)
-  }
-}
+export const markNotificationAsRead = asyncHandler(async (req, res) => {
+  const userId = req.user.id
+  const { id } = req.params
+  const updated = notificationStore.markAsRead(userId, id)
+  const { unreadCount } = await notificationStore.getNotificationsPaginated(userId, { page: 1, limit: 1 })
 
-export const markAllNotificationsAsRead = (req, res, next) => {
-  try {
-    const userId = req.user.id
-    const updatedCount = notificationStore.markAllAsRead(userId)
-    res.json({
-      success: true,
-      message: 'All notifications marked as read',
-      updatedCount,
-      unreadCount: 0,
-    })
-  } catch (err) {
-    next(err)
-  }
-}
+  res.json({
+    success: true,
+    notification: updated,
+    unreadCount,
+  })
+})
 
+export const markAllNotificationsAsRead = asyncHandler(async (req, res) => {
+  const userId = req.user.id
+  const updatedCount = notificationStore.markAllAsRead(userId)
+  res.json({
+    success: true,
+    message: 'All notifications marked as read',
+    updatedCount,
+    unreadCount: 0,
+  })
+})

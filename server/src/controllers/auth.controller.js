@@ -25,6 +25,18 @@ import { tokenBlacklist } from '../services/tokenBlacklist.js'
 import { sessionService } from '../services/sessionService.js'
 import { auditLogger } from '../services/auditLogger.js'
 import { cloudinaryService } from '../services/cloudinaryService.js'
+import { isDatabaseConnected } from '../config/database.js'
+import { runInTransaction } from '../utils/withTransaction.js'
+import {
+  User,
+  StudentProfile,
+  RecruiterProfile,
+  Job,
+  Application,
+  Notification,
+  RefreshToken,
+} from '../models/index.js'
+import { APPLICATION_STATUS } from '../constants/applicationStatus.js'
 import { CSRF_COOKIE_NAME, getCsrfCookieOptions } from '../middleware/csrf.middleware.js'
 import { asyncHandler } from '../middleware/asyncHandler.js'
 import { AppError } from '../utils/AppError.js'
@@ -236,6 +248,14 @@ export const login = asyncHandler(async (req, res) => {
     })
   }
 
+  if (user.isArchived || user.deletedAt) {
+    return res.status(401).json({
+      success: false,
+      code: 'ACCOUNT_DELETED',
+      message: 'Account does not exist.',
+    })
+  }
+
   if (user.status === 'Suspended') {
     return res.status(403).json({
       success: false,
@@ -326,7 +346,15 @@ export const refresh = asyncHandler(async (req, res) => {
       })
     }
 
-    if (user.status === 'Suspended') {
+    if (user.isArchived || user.deletedAt) {
+    return res.status(401).json({
+      success: false,
+      code: 'ACCOUNT_DELETED',
+      message: 'Account does not exist.',
+    })
+  }
+
+  if (user.status === 'Suspended') {
       await sessionService.revokeAllUserSessions(user.id)
       clearAuthCookies(res)
       return res.status(403).json({
@@ -789,22 +817,60 @@ export const deleteAccount = asyncHandler(async (req, res) => {
 
   let cleanupFiles = { resumes: [], avatarUrl: user.avatarUrl || null }
 
-  if (user.role === 'student') {
-    const studentCleanup = await studentStore.deleteStudentData(user.id, user.email)
-    cleanupFiles.resumes = studentCleanup.resumes || []
-    if (studentCleanup.avatarUrl) cleanupFiles.avatarUrl = studentCleanup.avatarUrl
-  } else if (user.role === 'recruiter') {
-    await recruiterStore.deleteRecruiterData(user.id)
-  }
+  if (isDatabaseConnected()) {
+    // Transactional multi-collection account deletion preserving historical analytics integrity
+    await runInTransaction(
+      async (session) => {
+        if (user.role === 'student') {
+          const profile = await StudentProfile.findOne({ userId: user.id }).session(session).lean()
+          cleanupFiles.resumes = profile?.resumes || []
+          if (profile?.avatarUrl) cleanupFiles.avatarUrl = profile.avatarUrl
 
-  notificationStore.deleteUserNotifications(user.id)
+          await StudentProfile.deleteOne({ userId: user.id }).session(session)
+          await Application.deleteMany({ studentId: user.id }).session(session)
+        } else if (user.role === 'recruiter') {
+          const ownedJobs = await Job.find({ recruiterId: user.id }).select('id').session(session).lean()
+          const ownedJobIds = ownedJobs.map((j) => j.id)
+          await RecruiterProfile.deleteOne({ userId: user.id }).session(session)
+          if (ownedJobIds.length > 0) {
+            // Archive recruiter's jobs so historical applicant references remain valid
+            await Job.updateMany(
+              { recruiterId: user.id },
+              { $set: { isArchived: true, deletedAt: new Date(), status: 'Closed' } }
+            ).session(session)
+            await Application.updateMany(
+              { jobId: { $in: ownedJobIds } },
+              { $set: { status: APPLICATION_STATUS.WITHDRAWN } }
+            ).session(session)
+          }
+        }
+
+        await Notification.deleteMany({ userId: user.id }).session(session)
+        await RefreshToken.updateMany(
+          { userId: user.id },
+          { $set: { isRevoked: true, lastUsedAt: new Date() } }
+        ).session(session)
+        await User.deleteOne({ id: user.id }).session(session)
+      },
+      { operationName: 'deleteAccount' }
+    )
+  } else {
+    if (user.role === 'student') {
+      const studentCleanup = await studentStore.deleteStudentData(user.id, user.email)
+      cleanupFiles.resumes = studentCleanup.resumes || []
+      if (studentCleanup.avatarUrl) cleanupFiles.avatarUrl = studentCleanup.avatarUrl
+    } else if (user.role === 'recruiter') {
+      await recruiterStore.deleteRecruiterData(user.id)
+    }
+
+    notificationStore.deleteUserNotifications(user.id)
+    await sessionService.revokeAllUserSessions(user.id)
+    await userStore.deleteUser(user.id)
+  }
 
   await cloudinaryService.cleanupUserFiles(user.id, cleanupFiles).catch((err) => {
     console.warn('Cloudinary file cleanup warning:', err.message)
   })
-
-  await sessionService.revokeAllUserSessions(user.id)
-  await userStore.deleteUser(user.id)
 
   let token = req.token
   if (!token) {

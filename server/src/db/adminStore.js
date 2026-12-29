@@ -4,6 +4,7 @@ import { Job } from '../models/Job.js'
 import { Application } from '../models/Application.js'
 import { isDatabaseConnected, assertProductionDatabase } from '../config/database.js'
 import { AppError } from '../utils/AppError.js'
+import { parsePagination, buildPaginationMeta } from '../utils/pagination.js'
 import { userStore } from './userStore.js'
 import { jobStore } from './jobStore.js'
 import { notificationStore } from './notificationStore.js'
@@ -268,23 +269,17 @@ export const adminStore = {
       )
     }
 
-    const pageNum = Math.max(1, parseInt(page, 10) || 1)
-    const limitNum = Math.max(1, parseInt(limit, 10) || 10)
+    const { page: pageNum, limit: limitNum, skip: startIndex } = parsePagination({
+      page,
+      limit,
+      defaultLimit: 10,
+    })
     const total = users.length
-    const totalPages = Math.ceil(total / limitNum) || 1
-    const startIndex = (pageNum - 1) * limitNum
     const paginated = users.slice(startIndex, startIndex + limitNum)
 
     return {
       users: paginated,
-      pagination: {
-        total,
-        page: pageNum,
-        limit: limitNum,
-        totalPages,
-        hasPrev: pageNum > 1,
-        hasNext: pageNum < totalPages,
-      },
+      pagination: buildPaginationMeta({ page: pageNum, limit: limitNum, total }),
       counts: {
         all: allUsers.length,
         students: allUsers.filter((u) => u.role === 'student').length,
@@ -338,16 +333,23 @@ export const adminStore = {
     return updated
   },
 
-  async getJobs({ status = 'all', search = '', page = 1, limit = 10 } = {}) {
+  async getJobs({ status = 'all', search = '', page = 1, limit = 10, includeArchived = true } = {}) {
     assertProductionDatabase()
 
     let jobs = isDatabaseConnected()
-      ? await Job.find({}).sort({ createdAt: -1 }).lean()
-      : await jobStore.getAllJobs()
+      ? await Job.find(includeArchived ? {} : { isArchived: { $ne: true }, deletedAt: null })
+          .select('id title company recruiterId type arrangement location stipend status applicantsCount isArchived deletedAt createdAt')
+          .sort({ createdAt: -1 })
+          .lean()
+      : await jobStore.getAllJobs({ includeArchived })
 
     if (status && status !== 'all') {
       const s = status.toLowerCase()
-      jobs = jobs.filter((j) => (j.status || 'Active').toLowerCase() === s)
+      if (s === 'archived') {
+        jobs = jobs.filter((j) => Boolean(j.isArchived || j.deletedAt))
+      } else {
+        jobs = jobs.filter((j) => (j.status || 'Active').toLowerCase() === s)
+      }
     }
 
     if (search && search.trim()) {
@@ -360,23 +362,17 @@ export const adminStore = {
       )
     }
 
-    const pageNum = Math.max(1, parseInt(page, 10) || 1)
-    const limitNum = Math.max(1, parseInt(limit, 10) || 10)
+    const { page: pageNum, limit: limitNum, skip: startIndex } = parsePagination({
+      page,
+      limit,
+      defaultLimit: 10,
+    })
     const total = jobs.length
-    const totalPages = Math.ceil(total / limitNum) || 1
-    const startIndex = (pageNum - 1) * limitNum
     const paginated = jobs.slice(startIndex, startIndex + limitNum)
 
     return {
       jobs: paginated,
-      pagination: {
-        total,
-        page: pageNum,
-        limit: limitNum,
-        totalPages,
-        hasPrev: pageNum > 1,
-        hasNext: pageNum < totalPages,
-      },
+      pagination: buildPaginationMeta({ page: pageNum, limit: limitNum, total }),
     }
   },
 
@@ -448,11 +444,17 @@ export const adminStore = {
     return { success: true, message: `Job #${jobId} removed successfully.` }
   },
 
-  async getAuditLogs() {
+  async getAuditLogs({ page = 1, limit = 25 } = {}) {
     assertProductionDatabase()
+    const { limit: safeLimit, skip } = parsePagination({ page, limit, defaultLimit: 25 })
 
     if (isDatabaseConnected()) {
-      const docs = await AuditLog.find({}).sort({ timestamp: -1 }).limit(100).lean()
+      const docs = await AuditLog.find({})
+        .select('id actorId actorRole action targetType targetId metadata timestamp createdAt')
+        .sort({ timestamp: -1 })
+        .skip(skip)
+        .limit(safeLimit)
+        .lean()
       return docs.map((d) => ({
         id: d.id,
         action: d.action,
@@ -466,7 +468,8 @@ export const adminStore = {
       }))
     }
 
-    return getMemoryAdminData().auditLogs || DEFAULT_AUDIT_LOGS
+    const all = getMemoryAdminData().auditLogs || DEFAULT_AUDIT_LOGS
+    return all.slice(skip, skip + safeLimit)
   },
 
   async getSettings() {

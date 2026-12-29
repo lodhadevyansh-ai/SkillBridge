@@ -3,11 +3,18 @@ import { Job } from '../models/Job.js'
 import { Application } from '../models/Application.js'
 import { isDatabaseConnected, assertProductionDatabase } from '../config/database.js'
 import { AppError } from '../utils/AppError.js'
+import { runInTransaction } from '../utils/withTransaction.js'
+import { parsePagination, buildPaginationMeta } from '../utils/pagination.js'
 import {
   APPLICATION_STATUS,
   normalizeApplicationStatus,
   getApplicationStatusLabel,
 } from '../constants/applicationStatus.js'
+
+const RECRUITER_JOB_PROJECTION =
+  'id title company recruiterId type arrangement location stipend minSalary experience skills applicantsCount shortlistedCount status closesOn isArchived deletedAt createdAt'
+const RECRUITER_CANDIDATE_PROJECTION =
+  'id jobId studentId recruiterId studentName studentEmail studentPhone jobTitle company resumeName resumeUrl status appliedAt timeline notes interview createdAt'
 import { jobStore } from './jobStore.js'
 import { userStore } from './userStore.js'
 import { studentStore } from './studentStore.js'
@@ -513,18 +520,27 @@ export const recruiterStore = {
   /**
    * Get all jobs owned strictly by the recruiter with optional search, status filter, and pagination
    */
-  async getRecruiterJobs(recruiterId, { search = '', status = 'all', page = 1, limit = 10 } = {}) {
+  async getRecruiterJobs(recruiterId, { search = '', status = 'all', page = 1, limit = 10, includeArchived = false } = {}) {
     assertProductionDatabase()
 
     let jobs = []
     if (isDatabaseConnected()) {
-      jobs = await Job.find({ recruiterId }).sort({ createdAt: -1 }).lean()
+      const filter = includeArchived
+        ? { recruiterId }
+        : { recruiterId, isArchived: { $ne: true }, deletedAt: null }
+      jobs = await Job.find(filter)
+        .select(RECRUITER_JOB_PROJECTION)
+        .sort({ createdAt: -1 })
+        .lean()
     } else {
       const data = getMemoryData()
       jobs = data.jobs[recruiterId] ? [...data.jobs[recruiterId]] : []
       if (jobs.length === 0) {
-        const allJobs = await jobStore.getAllJobs()
+        const allJobs = await jobStore.getAllJobs({ includeArchived })
         jobs = allJobs.filter((j) => j.recruiterId === recruiterId)
+      }
+      if (!includeArchived) {
+        jobs = jobs.filter((j) => !j.isArchived && !j.deletedAt)
       }
     }
 
@@ -550,23 +566,17 @@ export const recruiterStore = {
       )
     }
 
-    const pageNum = Math.max(1, parseInt(page, 10) || 1)
-    const limitNum = Math.max(1, parseInt(limit, 10) || 10)
+    const { page: pageNum, limit: limitNum, skip: startIndex } = parsePagination({
+      page,
+      limit,
+      defaultLimit: 10,
+    })
     const total = jobs.length
-    const totalPages = Math.ceil(total / limitNum) || 1
-    const startIndex = (pageNum - 1) * limitNum
     const paginated = jobs.slice(startIndex, startIndex + limitNum)
 
     return {
       jobs: paginated,
-      pagination: {
-        total,
-        page: pageNum,
-        limit: limitNum,
-        totalPages,
-        hasPrev: pageNum > 1,
-        hasNext: pageNum < totalPages,
-      },
+      pagination: buildPaginationMeta({ page: pageNum, limit: limitNum, total }),
       counts,
     }
   },
@@ -821,9 +831,24 @@ export const recruiterStore = {
           'FORBIDDEN'
         )
       }
+      const hasApplications = (await Application.countDocuments({ jobId })) > 0
+      if (hasApplications) {
+        // Soft-archive job to preserve historical candidate application references
+        await Job.updateOne(
+          { id: jobId, recruiterId },
+          { $set: { isArchived: true, deletedAt: new Date(), status: 'Closed' } }
+        )
+        return {
+          success: true,
+          archived: true,
+          message: `Job '${existing.title}' has been archived to preserve historical applications.`,
+        }
+      }
+
       await Job.deleteOne({ id: jobId, recruiterId })
       return {
         success: true,
+        archived: false,
         message: `Job '${existing.title}' was successfully deleted.`,
       }
     }
@@ -939,7 +964,10 @@ export const recruiterStore = {
     if (isDatabaseConnected()) {
       const query = { recruiterId }
       if (jobId && jobId !== 'all') query.jobId = jobId
-      const docs = await Application.find(query).sort({ appliedAt: -1, createdAt: -1 }).lean()
+      const docs = await Application.find(query)
+        .select(RECRUITER_CANDIDATE_PROJECTION)
+        .sort({ appliedAt: -1, createdAt: -1 })
+        .lean()
       apps = docs.map(mapApplicationDocToCandidate)
     } else {
       const data = getMemoryData()
@@ -1193,26 +1221,68 @@ export const recruiterStore = {
 
     let normalizedResult = null
     if (isDatabaseConnected()) {
-      const doc = await Application.findOne({ id: applicationId })
-      if (!doc) {
-        throw new AppError(`Candidate application '${applicationId}' was not found.`, 404, 'RESOURCE_NOT_FOUND')
-      }
-      if (doc.recruiterId !== recruiterId) {
-        throw new AppError(
-          'Access denied. You do not have permission to view or manage another recruiter’s candidate application.',
-          403,
-          'FORBIDDEN'
-        )
-      }
+      normalizedResult = await runInTransaction(
+        async (session) => {
+          const doc = await Application.findOne({ id: applicationId }).session(session)
+          if (!doc) {
+            throw new AppError(`Candidate application '${applicationId}' was not found.`, 404, 'RESOURCE_NOT_FOUND')
+          }
+          if (doc.recruiterId !== recruiterId) {
+            throw new AppError(
+              'Access denied. You do not have permission to view or manage another recruiter’s candidate application.',
+              403,
+              'FORBIDDEN'
+            )
+          }
 
-      doc.status = canonicalStage
-      doc.timeline.push({
-        status: stageLabel,
-        date: now.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
-        note: entryNote,
-      })
-      await doc.save()
-      normalizedResult = mapApplicationDocToCandidate(doc.toObject())
+          const previousStage = normalizeApplicationStatus(doc.status)
+          doc.status = canonicalStage
+          doc.timeline.push({
+            status: stageLabel,
+            date: now.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
+            note: entryNote,
+          })
+          await doc.save({ session })
+
+          // Prevent duplicate counter corruption on repeated identical stage submissions
+          const enteringShortlist =
+            previousStage !== APPLICATION_STATUS.SHORTLISTED &&
+            canonicalStage === APPLICATION_STATUS.SHORTLISTED
+          const leavingShortlist =
+            previousStage === APPLICATION_STATUS.SHORTLISTED &&
+            canonicalStage !== APPLICATION_STATUS.SHORTLISTED
+
+          if (enteringShortlist || leavingShortlist) {
+            const jobDoc = await Job.findOne({ id: doc.jobId }).session(session)
+            if (jobDoc) {
+              const delta = enteringShortlist ? 1 : -1
+              jobDoc.shortlistedCount = Math.max(0, (jobDoc.shortlistedCount || 0) + delta)
+              await jobDoc.save({ session })
+            }
+          }
+
+          const mapped = mapApplicationDocToCandidate(doc.toObject())
+          const candidateStudentId = mapped.studentId || mapped.candidateId
+          const isShortlist = canonicalStage === APPLICATION_STATUS.SHORTLISTED
+
+          if (candidateStudentId) {
+            await notificationStore.createNotification({
+              userId: candidateStudentId,
+              type: isShortlist ? 'candidate_shortlisted' : 'status_change',
+              title: isShortlist ? "You've Been Shortlisted! 🎉" : 'Application Status Updated',
+              message: isShortlist
+                ? `Congratulations! ${mapped.company || 'The recruiter'} shortlisted your profile for ${mapped.roleApplied || 'your application'}.`
+                : `Your application for ${mapped.roleApplied || 'your application'} has moved to "${stageLabel}".`,
+              link: '/student/applications',
+              metadata: { applicationId, stage: canonicalStage },
+              session,
+            })
+          }
+
+          return mapped
+        },
+        { operationName: 'updateCandidateStage' }
+      )
     } else {
       const data = getMemoryData()
       const app = await this._verifyCandidateOwnership(data, recruiterId, applicationId)
@@ -1244,7 +1314,7 @@ export const recruiterStore = {
       const roleName = normalizedResult.roleApplied || 'your application'
       const isShortlist = canonicalStage === APPLICATION_STATUS.SHORTLISTED
 
-      if (candidateStudentId) {
+      if (candidateStudentId && !isDatabaseConnected()) {
         notificationStore.createNotification({
           userId: candidateStudentId,
           type: isShortlist ? 'candidate_shortlisted' : 'status_change',

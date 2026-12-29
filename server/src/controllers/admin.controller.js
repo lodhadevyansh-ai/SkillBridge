@@ -150,7 +150,8 @@ export const getAuditLogs = asyncHandler(async (req, res) => {
   if (!req.user?.id) {
     throw new AppError('Authentication required.', 401, 'UNAUTHORIZED')
   }
-  const logs = await adminStore.getAuditLogs()
+  const { page, limit } = req.query
+  const logs = await adminStore.getAuditLogs({ page, limit })
   return res.status(200).json({
     success: true,
     data: logs,

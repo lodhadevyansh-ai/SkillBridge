@@ -36,7 +36,7 @@ export async function authenticateToken(req, res, next) {
     const decoded = verifyToken(token)
     const user = await userStore.findById(decoded.id)
 
-    if (!user) {
+    if (!user || user.isArchived || user.deletedAt) {
       return res.status(401).json({
         success: false,
         message: 'Account associated with this session no longer exists.',

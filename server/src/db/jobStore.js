@@ -1,6 +1,10 @@
 import { Job } from '../models/Job.js'
 import { isDatabaseConnected, assertProductionDatabase } from '../config/database.js'
+import { parsePagination, buildPaginationMeta } from '../utils/pagination.js'
 import { studentStore } from './studentStore.js'
+
+const JOB_LIST_PROJECTION =
+  'id title company companySlug recruiterId type arrangement location stipend minSalary experience description requirements skills applicantsCount shortlistedCount status closesOn isArchived deletedAt createdAt'
 
 const SEED_JOBS = [
   {
@@ -507,17 +511,44 @@ function normalizeJobDoc(doc) {
 }
 
 export const jobStore = {
-  async getAllJobs() {
+  async getAllJobs({ includeArchived = false } = {}) {
     assertProductionDatabase()
 
     if (isDatabaseConnected()) {
-      const docs = await Job.find({ status: { $ne: 'Draft' } })
+      const filter = includeArchived
+        ? { status: { $ne: 'Draft' } }
+        : { status: { $ne: 'Draft' }, isArchived: { $ne: true }, deletedAt: null }
+      const docs = await Job.find(filter)
+        .select(JOB_LIST_PROJECTION)
         .sort({ createdAt: -1 })
         .lean()
       return docs.map(normalizeJobDoc)
     }
 
-    return getMemoryJobs()
+    const jobs = getMemoryJobs()
+    return includeArchived ? jobs : jobs.filter((j) => !j.isArchived && !j.deletedAt)
+  },
+
+  async archiveJobById(id) {
+    assertProductionDatabase()
+    const now = new Date()
+
+    if (isDatabaseConnected()) {
+      const doc = await Job.findOneAndUpdate(
+        { id },
+        { $set: { isArchived: true, deletedAt: now, status: 'Closed' } },
+        { new: true }
+      ).lean()
+      return normalizeJobDoc(doc)
+    }
+
+    const jobs = getMemoryJobs()
+    const idx = jobs.findIndex((j) => j.id === id)
+    if (idx !== -1) {
+      jobs[idx] = { ...jobs[idx], isArchived: true, deletedAt: now.toISOString(), status: 'Closed' }
+      return jobs[idx]
+    }
+    return null
   },
 
   async upsertJob(jobData) {
@@ -733,12 +764,13 @@ export const jobStore = {
       return (b.matchScore || 0) - (a.matchScore || 0)
     })
 
-    // Apply Pagination
-    const pageNum = Math.max(1, parseInt(page, 10) || 1)
-    const limitNum = Math.max(1, parseInt(limit, 10) || 6)
+    // Apply Pagination (safe normalization + maxLimit <= 50)
+    const { page: pageNum, limit: limitNum, skip: startIndex } = parsePagination({
+      page,
+      limit,
+      defaultLimit: 6,
+    })
     const total = filtered.length
-    const totalPages = Math.ceil(total / limitNum) || 1
-    const startIndex = (pageNum - 1) * limitNum
     const paginated = filtered.slice(startIndex, startIndex + limitNum)
 
     // Map `isSaved` status
@@ -749,16 +781,7 @@ export const jobStore = {
 
     return {
       jobs: resultJobs,
-      pagination: {
-        total,
-        page: pageNum,
-        limit: limitNum,
-        totalPages,
-        hasPrev: pageNum > 1,
-        hasNext: pageNum < totalPages,
-        startIndex: total === 0 ? 0 : startIndex + 1,
-        endIndex: Math.min(startIndex + limitNum, total),
-      },
+      pagination: buildPaginationMeta({ page: pageNum, limit: limitNum, total }),
       counts,
     }
   },

@@ -87,6 +87,14 @@ const jobSchema = new mongoose.Schema(
     closesOn: {
       type: String,
     },
+    isArchived: {
+      type: Boolean,
+      default: false,
+    },
+    deletedAt: {
+      type: Date,
+      default: null,
+    },
   },
   {
     timestamps: true,
@@ -101,6 +109,11 @@ const jobSchema = new mongoose.Schema(
 
 jobSchema.index({ status: 1, recruiterId: 1 })
 jobSchema.index({ company: 1, status: 1 })
+// Phase 1.3 ESR compound indexes for production query patterns
+jobSchema.index({ status: 1, type: 1, arrangement: 1, minSalary: -1, createdAt: -1 })
+jobSchema.index({ skills: 1, status: 1 })
+jobSchema.index({ recruiterId: 1, createdAt: -1 })
+jobSchema.index({ isArchived: 1, status: 1, createdAt: -1 })
 
 export const Job = mongoose.models.Job || mongoose.model('Job', jobSchema)
 export default Job

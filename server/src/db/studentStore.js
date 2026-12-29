@@ -1,12 +1,17 @@
 import { StudentProfile } from '../models/StudentProfile.js'
 import { Application } from '../models/Application.js'
+import { Job } from '../models/Job.js'
 import { isDatabaseConnected, assertProductionDatabase } from '../config/database.js'
 import { AppError } from '../utils/AppError.js'
+import { runInTransaction } from '../utils/withTransaction.js'
 import {
   APPLICATION_STATUS,
   normalizeApplicationStatus,
   getApplicationStatusLabel,
 } from '../constants/applicationStatus.js'
+
+const APPLICATION_LIST_PROJECTION =
+  'id jobId studentId recruiterId studentName studentEmail jobTitle company resumeName resumeUrl status appliedAt timeline interview createdAt'
 import { jobStore } from './jobStore.js'
 import { userStore } from './userStore.js'
 import { recruiterStore } from './recruiterStore.js'
@@ -322,7 +327,10 @@ export const studentStore = {
 
     let apps = []
     if (isDatabaseConnected()) {
-      const docs = await Application.find({ studentId }).sort({ appliedAt: -1, createdAt: -1 }).lean()
+      const docs = await Application.find({ studentId })
+        .select(APPLICATION_LIST_PROJECTION)
+        .sort({ appliedAt: -1, createdAt: -1 })
+        .lean()
       apps = docs.map(mapApplicationDocToStudentView)
     } else {
       apps = (memoryData.applications[studentId] || []).map((a) => ({
@@ -387,27 +395,43 @@ export const studentStore = {
     const withdrawnReason = reason || 'Withdrawn by candidate'
 
     if (isDatabaseConnected()) {
-      const doc = await Application.findOne({ id: applicationId, studentId })
-      if (!doc) {
-        throw new AppError(`Application with ID '${applicationId}' was not found.`, 404, 'RESOURCE_NOT_FOUND')
-      }
-      if (normalizeApplicationStatus(doc.status) === APPLICATION_STATUS.WITHDRAWN) {
-        throw new AppError('This application has already been withdrawn.', 400, 'ALREADY_WITHDRAWN')
-      }
+      return runInTransaction(
+        async (session) => {
+          const doc = await Application.findOne({ id: applicationId, studentId }).session(session)
+          if (!doc) {
+            throw new AppError(`Application with ID '${applicationId}' was not found.`, 404, 'RESOURCE_NOT_FOUND')
+          }
+          const prevStatus = normalizeApplicationStatus(doc.status)
+          if (prevStatus === APPLICATION_STATUS.WITHDRAWN) {
+            throw new AppError('This application has already been withdrawn.', 400, 'ALREADY_WITHDRAWN')
+          }
 
-      doc.status = APPLICATION_STATUS.WITHDRAWN
-      doc.timeline.push({
-        status: 'Withdrawn',
-        date: today,
-        note: withdrawnReason,
-      })
-      await doc.save()
+          doc.status = APPLICATION_STATUS.WITHDRAWN
+          doc.timeline.push({
+            status: 'Withdrawn',
+            date: today,
+            note: withdrawnReason,
+          })
+          await doc.save({ session })
 
-      const mapped = mapApplicationDocToStudentView(doc.toObject())
-      mapped.withdrawnAt = today
-      mapped.withdrawnReason = withdrawnReason
-      mapped.latestUpdate = `Withdrawn: ${withdrawnReason}`
-      return mapped
+          // Atomically adjust Job counters without allowing negative values
+          const jobDoc = await Job.findOne({ id: doc.jobId }).session(session)
+          if (jobDoc) {
+            jobDoc.applicantsCount = Math.max(0, (jobDoc.applicantsCount || 0) - 1)
+            if (prevStatus === APPLICATION_STATUS.SHORTLISTED) {
+              jobDoc.shortlistedCount = Math.max(0, (jobDoc.shortlistedCount || 0) - 1)
+            }
+            await jobDoc.save({ session })
+          }
+
+          const mapped = mapApplicationDocToStudentView(doc.toObject())
+          mapped.withdrawnAt = today
+          mapped.withdrawnReason = withdrawnReason
+          mapped.latestUpdate = `Withdrawn: ${withdrawnReason}`
+          return mapped
+        },
+        { operationName: 'withdrawApplication' }
+      )
     }
 
     if (!memoryData.applications[studentId]) {
@@ -611,24 +635,67 @@ export const studentStore = {
     }
 
     if (isDatabaseConnected()) {
-      await Application.create({
-        id: appId,
-        jobId: job.id,
-        studentId,
-        recruiterId: job.recruiterId || 'usr_recruiter_meera',
-        studentName: studentUser?.fullName || studentProfile.fullName || 'Candidate',
-        studentEmail: studentUser?.email || studentProfile.email || '',
-        studentPhone: payload.phone || studentProfile.phone || '',
-        jobTitle: job.title,
-        company: job.company,
-        resumeUrl: payload.resumeUrl || '',
-        resumeName: payload.resumeName || 'Resume.pdf',
-        status: APPLICATION_STATUS.IN_REVIEW,
-        appliedAt: new Date(),
-        timeline: newApp.timeline,
-        notes: [],
-        interview: null,
-      })
+      await runInTransaction(
+        async (session) => {
+          const liveJob = await Job.findOne({ id: job.id }).session(session)
+          if (liveJob && (liveJob.isArchived || liveJob.deletedAt || liveJob.status === 'Closed')) {
+            throw new AppError(
+              'This opportunity is archived or closed and is no longer accepting applications.',
+              400,
+              'JOB_NOT_ACCEPTING_APPLICATIONS'
+            )
+          }
+
+          await Application.create(
+            [
+              {
+                id: appId,
+                jobId: job.id,
+                studentId,
+                recruiterId: job.recruiterId || 'usr_recruiter_meera',
+                studentName: studentUser?.fullName || studentProfile.fullName || 'Candidate',
+                studentEmail: studentUser?.email || studentProfile.email || '',
+                studentPhone: payload.phone || studentProfile.phone || '',
+                jobTitle: job.title,
+                company: job.company,
+                resumeUrl: payload.resumeUrl || '',
+                resumeName: payload.resumeName || 'Resume.pdf',
+                status: APPLICATION_STATUS.IN_REVIEW,
+                appliedAt: new Date(),
+                timeline: newApp.timeline,
+                notes: [],
+                interview: null,
+              },
+            ],
+            { session }
+          )
+
+          await Job.updateOne({ id: job.id }, { $inc: { applicantsCount: 1 } }, { session })
+
+          await notificationStore.createNotification({
+            userId: studentId,
+            type: 'application_submitted',
+            title: 'Application Submitted',
+            message: `Your application for ${job.title} at ${job.company} was submitted successfully.`,
+            link: '/student/applications',
+            metadata: { jobId: job.id, role: job.title, company: job.company },
+            session,
+          })
+
+          if (job.recruiterId) {
+            await notificationStore.createNotification({
+              userId: job.recruiterId,
+              type: 'new_application',
+              title: 'New Candidate Application',
+              message: `A candidate submitted an application for ${job.title}.`,
+              link: `/recruiter/candidates?jobId=${job.id}`,
+              metadata: { jobId: job.id, role: job.title },
+              session,
+            })
+          }
+        },
+        { operationName: 'applyToJob' }
+      )
     } else {
       if (!memoryData.applications[studentId]) {
         memoryData.applications[studentId] = []
@@ -680,26 +747,28 @@ export const studentStore = {
       }
     }
 
-    // Trigger notifications & confirmation email
+    // Trigger in-memory notifications (DB notifications already created atomically in transaction above) & confirmation email
     try {
-      notificationStore.createNotification({
-        userId: studentId,
-        type: 'application_submitted',
-        title: 'Application Submitted',
-        message: `Your application for ${job.title} at ${job.company} was submitted successfully.`,
-        link: '/student/applications',
-        metadata: { jobId: job.id, role: job.title, company: job.company },
-      })
-
-      if (job.recruiterId) {
+      if (!isDatabaseConnected()) {
         notificationStore.createNotification({
-          userId: job.recruiterId,
-          type: 'new_application',
-          title: 'New Candidate Application',
-          message: `A candidate submitted an application for ${job.title}.`,
-          link: `/recruiter/candidates?jobId=${job.id}`,
-          metadata: { jobId: job.id, role: job.title },
+          userId: studentId,
+          type: 'application_submitted',
+          title: 'Application Submitted',
+          message: `Your application for ${job.title} at ${job.company} was submitted successfully.`,
+          link: '/student/applications',
+          metadata: { jobId: job.id, role: job.title, company: job.company },
         })
+
+        if (job.recruiterId) {
+          notificationStore.createNotification({
+            userId: job.recruiterId,
+            type: 'new_application',
+            title: 'New Candidate Application',
+            message: `A candidate submitted an application for ${job.title}.`,
+            link: `/recruiter/candidates?jobId=${job.id}`,
+            metadata: { jobId: job.id, role: job.title },
+          })
+        }
       }
 
       const studentEmail = studentUser?.email || payload.email || 'candidate@skillbridge.io'
