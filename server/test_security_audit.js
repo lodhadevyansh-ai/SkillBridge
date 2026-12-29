@@ -176,43 +176,57 @@ async function runSecurityAuditTests() {
     })
     const activeToken = loginRes.data.token
 
-    // Test rejection of executable file
-    const exeUpload = await makeRequest('/api/student/resumes', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${activeToken}` },
-      body: {
-        name: 'exploit.exe',
-        fileSize: 1024,
-      },
-    })
-    assert.strictEqual(exeUpload.status, 400)
-    assert(exeUpload.data.message.includes('Invalid file format'))
+    const uploadMultipart = (filename, buffer, mime = 'application/pdf') =>
+      new Promise((resolve, reject) => {
+        const boundary = '----SkillBridgeSecAuditBoundary'
+        const body = Buffer.concat([
+          Buffer.from(
+            `--${boundary}\r\nContent-Disposition: form-data; name="resume"; filename="${filename}"\r\nContent-Type: ${mime}\r\n\r\n`
+          ),
+          buffer,
+          Buffer.from(`\r\n--${boundary}--\r\n`),
+        ])
+        const url = new URL('/api/student/resumes', baseUrl)
+        const req = http.request(
+          url,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${activeToken}`,
+              'Content-Type': `multipart/form-data; boundary=${boundary}`,
+              'Content-Length': body.length,
+            },
+          },
+          (res) => {
+            let raw = ''
+            res.on('data', (chunk) => {
+              raw += chunk
+            })
+            res.on('end', () => resolve({ status: res.statusCode, data: JSON.parse(raw) }))
+          }
+        )
+        req.on('error', reject)
+        req.write(body)
+        req.end()
+      })
 
-    // Test rejection of path traversal attempt
-    const pathTraversalUpload = await makeRequest('/api/student/resumes', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${activeToken}` },
-      body: {
-        name: '../../etc/passwd.pdf',
-        fileSize: 1024,
-      },
-    })
-    // Either sanitized basename or accepted clean name
+    // Test rejection of executable file (real PE MZ magic bytes)
+    const exeBuffer = Buffer.concat([Buffer.from([0x4d, 0x5a, 0x90, 0x00, 0x03, 0x00]), Buffer.alloc(64, 0x41)])
+    const exeUpload = await uploadMultipart('exploit.exe', exeBuffer, 'application/octet-stream')
+    assert.strictEqual(exeUpload.status, 400)
+
+    // Test rejection/sanitization of path traversal attempt with valid PDF bytes
+    const validPdfBytes = Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF')
+    const pathTraversalUpload = await uploadMultipart('../../etc/passwd.pdf', validPdfBytes, 'application/pdf')
     assert.strictEqual(pathTraversalUpload.status, 201)
     assert(!pathTraversalUpload.data.data.name.includes('/'), 'Path traversal characters must be sanitized out')
 
     // Test rejection of oversized file (> 5 MB)
-    const oversizedUpload = await makeRequest('/api/student/resumes', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${activeToken}` },
-      body: {
-        name: 'large_document.pdf',
-        fileSize: 10 * 1024 * 1024, // 10 MB
-      },
-    })
+    const oversizedBuffer = Buffer.concat([validPdfBytes, Buffer.alloc(5 * 1024 * 1024 + 512, 0x20)])
+    const oversizedUpload = await uploadMultipart('large_document.pdf', oversizedBuffer, 'application/pdf')
     assert.strictEqual(oversizedUpload.status, 400)
     assert(oversizedUpload.data.message.includes('exceeds maximum allowed limit'))
-    console.log('✓ Pass: File uploads validated against allowed extensions, sanitized against path traversal, and capped at 5 MB')
+    console.log('✓ Pass: File uploads validated against magic bytes, sanitized against path traversal, and capped at 5 MB')
 
     // -------------------------------------------------------------
     // 8. Protection of Private Resumes (Access Control)

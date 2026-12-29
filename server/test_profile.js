@@ -132,17 +132,46 @@ const server = app.listen(0, '127.0.0.1', async () => {
     console.assert(invalidSizeRes.status === 400, 'Should reject file > 5 MB')
     console.log('✓ Type and size validations enforced correctly')
 
-    // 8. Test POST /api/student/resumes - valid upload
+    // 8. Test POST /api/student/resumes - valid multipart PDF upload
     console.log('Testing valid resume upload...')
-    const uploadRes = await makeReq('/api/student/resumes', 'POST', authHeaders, {
-      name: 'Candidate_Senior_Resume.pdf',
-      fileSize: 320000,
-      fileType: 'application/pdf',
+    const boundary = '----SkillBridgeProfileTestBoundary'
+    const validPdf = Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF')
+    const multipartBody = Buffer.concat([
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="resume"; filename="Candidate_Senior_Resume.pdf"\r\nContent-Type: application/pdf\r\n\r\n`
+      ),
+      validPdf,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ])
+    const uploadRes = await new Promise((resolve, reject) => {
+      const req = http.request(
+        {
+          hostname: '127.0.0.1',
+          port,
+          path: '/api/student/resumes',
+          method: 'POST',
+          headers: {
+            ...authHeaders,
+            'Content-Type': `multipart/form-data; boundary=${boundary}`,
+            'Content-Length': multipartBody.length,
+          },
+        },
+        (res) => {
+          let data = ''
+          res.on('data', (chunk) => {
+            data += chunk
+          })
+          res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(data) }))
+        }
+      )
+      req.on('error', reject)
+      req.write(multipartBody)
+      req.end()
     })
-    console.assert(uploadRes.status === 201)
+    console.assert(uploadRes.status === 201, `Expected 201, got ${uploadRes.status}`)
     console.assert(uploadRes.body.data.id, 'New resume should have an ID')
-    console.assert(uploadRes.body.data.url.includes('cloudinary.com'), 'New resume should have Cloudinary URL')
-    console.log(`✓ Uploaded new resume: ${uploadRes.body.data.name} with Cloudinary reference`)
+    console.assert(uploadRes.body.data.publicId, 'New resume should have private Cloudinary publicId')
+    console.log(`✓ Uploaded new resume: ${uploadRes.body.data.name} with private Cloudinary publicId`)
 
     const newResumeId = uploadRes.body.data.id
 
@@ -161,11 +190,13 @@ const server = app.listen(0, '127.0.0.1', async () => {
     console.log('✓ Successfully deleted resume')
 
     console.log('\n--- ALL PROFILE, SAVED JOBS & RESUME TESTS PASSED! ---')
-    process.exit(0)
+    server.close(() => {
+      process.exit(0)
+    })
   } catch (err) {
     console.error('Test assertion failed:', err)
-    process.exit(1)
-  } finally {
-    server.close()
+    server.close(() => {
+      process.exit(1)
+    })
   }
 })

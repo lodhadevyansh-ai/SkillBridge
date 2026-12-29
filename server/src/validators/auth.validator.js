@@ -74,3 +74,35 @@ export const deleteAccountSchema = z.object({
     }),
 })
 
+export const forgotPasswordSchema = z.object({
+  email: z
+    .string({ required_error: 'Email is required' })
+    .trim()
+    .email('Please enter a valid email address')
+    .toLowerCase(),
+})
+
+export const resetPasswordSchema = z
+  .object({
+    token: z
+      .string({ required_error: 'Reset token is required' })
+      .trim()
+      .min(10, 'Invalid password reset token'),
+    password: z
+      .string({ required_error: 'New password is required' })
+      .min(8, 'Password must be at least 8 characters long')
+      .max(100, 'Password is too long'),
+    confirmPassword: z.string().optional(),
+  })
+  .refine((data) => !data.confirmPassword || data.password === data.confirmPassword, {
+    message: 'Passwords do not match',
+    path: ['confirmPassword'],
+  })
+
+export const verifyEmailSchema = z.object({
+  token: z
+    .string({ required_error: 'Verification token is required' })
+    .trim()
+    .min(10, 'Invalid email verification token'),
+})
+

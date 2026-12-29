@@ -7,4 +7,6 @@ export { Notification } from './Notification.js'
 export { AuditLog } from './AuditLog.js'
 export { AdminSettings } from './AdminSettings.js'
 export { EmailLog } from './EmailLog.js'
+export { RefreshToken } from './RefreshToken.js'
+export { RevokedToken } from './RevokedToken.js'
 

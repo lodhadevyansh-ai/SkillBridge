@@ -88,15 +88,39 @@ async function runTests() {
     })
     assert.strictEqual(profileUpdate.status, 200, 'Profile update should return 200')
 
-    // Upload resume
-    const resumeUpload = await makeRequest('/api/student/resumes', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${studentToken}` },
-      body: {
-        name: 'Candidate_Portfolio_Resume.pdf',
-        fileSize: 240000,
-        fileType: 'application/pdf',
-      },
+    // Upload resume (real multipart binary PDF)
+    const boundary = '----SkillBridgeDeleteTestBoundary'
+    const validPdf = Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF')
+    const multipartBody = Buffer.concat([
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="resume"; filename="Candidate_Portfolio_Resume.pdf"\r\nContent-Type: application/pdf\r\n\r\n`
+      ),
+      validPdf,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ])
+    const resumeUpload = await new Promise((resolve, reject) => {
+      const url = new URL('/api/student/resumes', baseUrl)
+      const req = http.request(
+        url,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${studentToken}`,
+            'Content-Type': `multipart/form-data; boundary=${boundary}`,
+            'Content-Length': multipartBody.length,
+          },
+        },
+        (res) => {
+          let raw = ''
+          res.on('data', (chunk) => {
+            raw += chunk
+          })
+          res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(raw) }))
+        }
+      )
+      req.on('error', reject)
+      req.write(multipartBody)
+      req.end()
     })
     assert.strictEqual(resumeUpload.status, 201, 'Resume upload should return 201')
 

@@ -43,6 +43,7 @@ import {
 } from '../../components/ui'
 import { useAuth } from '../../hooks/useAuth'
 import { profileService } from '../../services/profileService'
+import { authService } from '../../services/authService'
 
 export function StudentProfile() {
   const { user } = useAuth()
@@ -51,6 +52,7 @@ export function StudentProfile() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [uploadingResume, setUploadingResume] = useState(false)
+  const [resendingVerification, setResendingVerification] = useState(false)
   const [error, setError] = useState(null)
   const [toastMessage, setToastMessage] = useState(null)
 
@@ -223,30 +225,28 @@ export function StudentProfile() {
 
     try {
       setUploadingResume(true)
-      const reader = new FileReader()
-      reader.onload = async () => {
-        try {
-          const fileData = reader.result
-          await profileService.uploadResume({
-            name: file.name,
-            fileSize: file.size,
-            fileType: file.type || 'application/pdf',
-            fileData,
-            isDefault: profile.resumes.length === 0,
-          })
-          showToast(`Resume "${file.name}" uploaded to Cloudinary storage.`)
-          await reloadProfile()
-        } catch (uploadErr) {
-          showToast(uploadErr.message || 'Resume upload failed')
-        } finally {
-          setUploadingResume(false)
-          if (fileInputRef.current) fileInputRef.current.value = ''
-        }
-      }
-      reader.readAsDataURL(file)
-    } catch (err) {
+      await profileService.uploadResume(file, {
+        isDefault: profile.resumes.length === 0,
+      })
+      showToast(`Resume "${file.name}" uploaded securely to private cloud storage.`)
+      await reloadProfile()
+    } catch (uploadErr) {
+      showToast(uploadErr.message || 'Resume upload failed')
+    } finally {
       setUploadingResume(false)
-      showToast(err.message || 'Error processing file')
+      if (fileInputRef.current) fileInputRef.current.value = ''
+    }
+  }
+
+  const handleResendVerification = async () => {
+    setResendingVerification(true)
+    try {
+      const res = await authService.resendVerification()
+      showToast(res?.message || 'Verification email sent! Please check your inbox.')
+    } catch (err) {
+      showToast(err.response?.data?.message || err.message || 'Could not resend verification email.')
+    } finally {
+      setResendingVerification(false)
     }
   }
 
@@ -494,6 +494,33 @@ export function StudentProfile() {
               className="shrink-0"
             >
               Edit profile
+            </Button>
+          </div>
+        </Card>
+      )}
+
+      {/* Email Verification Status Banner */}
+      {user && user.isVerified === false && (
+        <Card className="p-4 border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/30">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+              <div>
+                <p className="font-semibold">Verify your email address</p>
+                <p className="text-amber-800/80 dark:text-amber-300/80 mt-0.5">
+                  Please confirm <strong>{user.email}</strong> to secure your account and ensure reliable interview notifications.
+                </p>
+              </div>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              type="button"
+              onClick={handleResendVerification}
+              isLoading={resendingVerification}
+              className="shrink-0"
+            >
+              Resend Verification Email
             </Button>
           </div>
         </Card>

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Lock } from 'lucide-react'
 import { Button, Card, CardHeader, Input, PageHeader, Alert } from '../../components/ui'
 import { DeleteAccountSection } from '../../components/settings/DeleteAccountSection'
+import { ActiveSessionsSection } from '../../components/settings/ActiveSessionsSection'
 import { useAuth } from '../../hooks/useAuth'
 
 export function StudentSettings() {
@@ -112,6 +113,9 @@ export function StudentSettings() {
           </Button>
         </div>
       </form>
+
+      {/* Active Sessions Management */}
+      <ActiveSessionsSection />
 
       {/* Permanent Account Deletion Section */}
       <DeleteAccountSection />

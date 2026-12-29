@@ -9,6 +9,7 @@ import helmet from 'helmet'
 import rateLimit from 'express-rate-limit'
 import cookieParser from 'cookie-parser'
 import { isDatabaseConnected, getConnectionState } from './config/database.js'
+import { ensureCsrfCookie, verifyCsrf } from './middleware/csrf.middleware.js'
 
 import authRoutes from './routes/auth.routes.js'
 import studentRoutes from './routes/student.routes.js'
@@ -127,6 +128,7 @@ const corsOptions = {
     'X-Requested-With',
     'Accept',
     'Origin',
+    'X-CSRF-Token',
   ],
 
   exposedHeaders: [
@@ -148,6 +150,8 @@ app.options('*', cors(corsOptions))
 app.use(express.json({ limit: '2mb' }))
 app.use(express.urlencoded({ extended: true, limit: '2mb' }))
 app.use(cookieParser())
+app.use('/api', ensureCsrfCookie)
+app.use('/api', verifyCsrf)
 
 // ==========================================
 // 6. RATE LIMITING (RENDER COMPATIBLE)

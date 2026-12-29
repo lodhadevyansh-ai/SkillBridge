@@ -1,4 +1,5 @@
 import express from 'express'
+import rateLimit from 'express-rate-limit'
 import {
   getStudentDashboard,
   getStudentDashboardStats,
@@ -17,9 +18,26 @@ import {
 import { getStudentAnalytics } from '../controllers/analytics.controller.js'
 import { authenticateToken, requireRole } from '../middleware/auth.middleware.js'
 import { validateBody } from '../middleware/validate.middleware.js'
-import { updateProfileSchema, uploadResumeSchema } from '../validators/student.validator.js'
+import { resumeUploadMiddleware } from '../middleware/upload.middleware.js'
+import { updateProfileSchema } from '../validators/student.validator.js'
 
 const router = express.Router()
+
+const resumeUploadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 25,
+  standardHeaders: true,
+  legacyHeaders: false,
+  validate: {
+    trustProxy: false,
+    xForwardedForHeader: false,
+  },
+  message: {
+    success: false,
+    code: 'RATE_LIMIT_EXCEEDED',
+    message: 'Too many resume uploads. Please wait a few minutes and try again.',
+  },
+})
 
 // All routes require authenticated student role
 router.get('/dashboard', authenticateToken, requireRole('student'), getStudentDashboard)
@@ -36,7 +54,14 @@ router.put('/profile', authenticateToken, requireRole('student'), validateBody(u
 
 // Resumes endpoints
 router.get('/resumes', authenticateToken, requireRole('student'), getResumes)
-router.post('/resumes', authenticateToken, requireRole('student'), validateBody(uploadResumeSchema), uploadResume)
+router.post(
+  '/resumes',
+  authenticateToken,
+  requireRole('student'),
+  resumeUploadLimiter,
+  resumeUploadMiddleware,
+  uploadResume
+)
 router.delete('/resumes/:id', authenticateToken, requireRole('student'), deleteResume)
 router.patch('/resumes/:id/default', authenticateToken, requireRole('student'), setDefaultResume)
 

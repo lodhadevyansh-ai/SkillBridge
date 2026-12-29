@@ -97,17 +97,28 @@ export const profileService = {
   },
 
   /**
-   * Uploads a new resume to Cloudinary storage
+   * Uploads a real binary resume file (PDF or DOCX) via multipart/form-data.
+   * Never sets Content-Type manually so browser/Axios generates the multipart boundary.
    */
-  async uploadResume({ name, fileSize, fileType, fileData, isDefault }) {
+  async uploadResume(fileOrPayload, options = {}) {
     try {
-      const response = await apiClient.post('/student/resumes', {
-        name,
-        fileSize,
-        fileType,
-        fileData,
-        isDefault,
-      })
+      const formData = new FormData()
+      const file = fileOrPayload instanceof File || fileOrPayload instanceof Blob
+        ? fileOrPayload
+        : fileOrPayload?.file
+
+      if (!file) {
+        throw new Error('Please select a valid PDF or DOCX file to upload.')
+      }
+
+      formData.append('resume', file, file.name || fileOrPayload?.name || 'resume.pdf')
+      const isDefault =
+        options.isDefault !== undefined ? options.isDefault : Boolean(fileOrPayload?.isDefault)
+      if (isDefault) {
+        formData.append('isDefault', 'true')
+      }
+
+      const response = await apiClient.post('/student/resumes', formData)
       if (response.data && response.data.success) {
         return response.data.data
       }
@@ -118,6 +129,17 @@ export const profileService = {
       error.status = err.response?.status
       throw error
     }
+  },
+
+  /**
+   * Requests a short-lived signed download URL for a private authenticated resume.
+   */
+  async getResumeAccessUrl(resumeId) {
+    const response = await apiClient.get(`/student/resumes/${resumeId}/access`)
+    if (response.data && response.data.success) {
+      return response.data.data
+    }
+    throw new Error(response.data?.message || 'Unable to access resume file')
   },
 
   /**

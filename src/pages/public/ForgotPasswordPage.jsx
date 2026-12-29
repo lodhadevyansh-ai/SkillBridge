@@ -2,19 +2,37 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowLeft, Mail } from 'lucide-react'
 import { Button, Input, Alert } from '../../components/ui'
+import { authService } from '../../services/authService'
 
 export function ForgotPasswordPage() {
   const [email, setEmail] = useState('')
   const [isSubmitted, setIsSubmitted] = useState(false)
+  const [successMessage, setSuccessMessage] = useState('')
+  const [error, setError] = useState(null)
   const [isLoading, setIsLoading] = useState(false)
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
+    if (!email.trim()) return
+
     setIsLoading(true)
-    setTimeout(() => {
-      setIsLoading(false)
+    setError(null)
+    try {
+      const res = await authService.forgotPassword(email.trim())
+      setSuccessMessage(
+        res?.message ||
+          'If an account exists for that email address, password reset instructions have been sent.'
+      )
       setIsSubmitted(true)
-    }, 400)
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+          err.message ||
+          'Unable to process password reset request right now. Please try again.'
+      )
+    } finally {
+      setIsLoading(false)
+    }
   }
 
   return (
@@ -32,14 +50,20 @@ export function ForgotPasswordPage() {
           Reset your password.
         </h2>
         <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-          Enter your registered email address and we will send you instructions to reset your password.
+          Enter your registered email address and we will send you a single-use link to reset your password.
         </p>
       </div>
 
+      {error && (
+        <Alert variant="danger" title="Request Failed">
+          {error}
+        </Alert>
+      )}
+
       {isSubmitted ? (
         <div className="space-y-4">
-          <Alert variant="success" title="Reset Link Dispatched">
-            We’ve sent a password reset link to <strong>{email}</strong>. Please check your inbox and spam folders.
+          <Alert variant="success" title="Check Your Inbox">
+            {successMessage}
           </Alert>
           <Link to="/login" className="block">
             <Button variant="outline" className="w-full justify-center">

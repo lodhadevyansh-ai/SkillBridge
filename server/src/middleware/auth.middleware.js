@@ -23,8 +23,8 @@ export async function authenticateToken(req, res, next) {
     })
   }
 
-  // 3. Verify token hasn't been blacklisted / invalidated on logout
-  if (tokenBlacklist.isBlacklisted(token)) {
+  // 3. Verify token hasn't been persistently revoked on logout / password reset
+  if (await tokenBlacklist.isBlacklisted(token)) {
     return res.status(401).json({
       success: false,
       code: 'TOKEN_REVOKED',

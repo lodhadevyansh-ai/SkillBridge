@@ -179,7 +179,12 @@ export const userStore = {
 
   sanitizeUser(user) {
     if (!user) return null
-    const { passwordHash, ...sanitized } = user
+    const {
+      passwordHash,
+      emailVerificationTokenHash,
+      passwordResetTokenHash,
+      ...sanitized
+    } = user
     return {
       ...sanitized,
       status: sanitized.status || 'Active',
@@ -274,6 +279,38 @@ export const userStore = {
     }
 
     return this.sanitizeUser(deleted)
+  },
+
+  findByPasswordResetTokenHash(tokenHash) {
+    if (!tokenHash) return null
+    assertProductionDatabase()
+
+    if (isDatabaseConnected()) {
+      const promise = User.findOne({ passwordResetTokenHash: tokenHash })
+        .lean()
+        .then((doc) => (doc ? { ...doc, id: doc.id || doc._id.toString() } : null))
+      const cached =
+        readFallbackUsers().find((u) => u.passwordResetTokenHash === tokenHash) || null
+      return makeThenable(cached, promise)
+    }
+
+    return readFallbackUsers().find((u) => u.passwordResetTokenHash === tokenHash) || null
+  },
+
+  findByEmailVerificationTokenHash(tokenHash) {
+    if (!tokenHash) return null
+    assertProductionDatabase()
+
+    if (isDatabaseConnected()) {
+      const promise = User.findOne({ emailVerificationTokenHash: tokenHash })
+        .lean()
+        .then((doc) => (doc ? { ...doc, id: doc.id || doc._id.toString() } : null))
+      const cached =
+        readFallbackUsers().find((u) => u.emailVerificationTokenHash === tokenHash) || null
+      return makeThenable(cached, promise)
+    }
+
+    return readFallbackUsers().find((u) => u.emailVerificationTokenHash === tokenHash) || null
   },
 
   countActiveAdmins() {

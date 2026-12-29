@@ -381,17 +381,18 @@ describe('SkillBridge Backend Professional Test Suite (Vitest + Supertest)', () 
   // --------------------------------------------------------------------------
   describe('Application Workflow & Duplicate Prevention', () => {
     it('should allow student to upload a valid resume', async () => {
+      const validPdf = Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF')
       const res = await request(app)
         .post('/api/student/resumes')
         .set('Authorization', `Bearer ${studentToken}`)
-        .send({
-          name: 'Vitest_Candidate_Resume.pdf',
-          fileSize: 1024 * 350,
-          fileType: 'application/pdf',
+        .attach('resume', validPdf, {
+          filename: 'Vitest_Candidate_Resume.pdf',
+          contentType: 'application/pdf',
         })
 
       expect(res.status).toBe(201)
       expect(res.body.data.name).toContain('Resume.pdf')
+      expect(res.body.data.publicId).toBeDefined()
     })
 
     it('should submit an application for an active job', async () => {

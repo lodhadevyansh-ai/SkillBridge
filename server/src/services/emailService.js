@@ -296,6 +296,30 @@ export const emailService = {
     })
   },
 
+  async sendPasswordResetEmail({ name, email, resetUrl, expiresInMinutes = 60 }) {
+    const tpl = emailTemplates.passwordReset({ name, resetUrl, expiresInMinutes })
+    return this.sendEmail({
+      to: email,
+      subject: tpl.subject,
+      html: tpl.html,
+      text: tpl.text,
+      idempotencyKey: `pwd-reset-${email}-${Math.floor(Date.now() / 60000)}`,
+      metadata: { type: 'password_reset' },
+    })
+  },
+
+  async sendEmailVerificationEmail({ name, email, verifyUrl, expiresInHours = 24 }) {
+    const tpl = emailTemplates.emailVerification({ name, verifyUrl, expiresInHours })
+    return this.sendEmail({
+      to: email,
+      subject: tpl.subject,
+      html: tpl.html,
+      text: tpl.text,
+      idempotencyKey: `email-verify-${email}-${Math.floor(Date.now() / 60000)}`,
+      metadata: { type: 'email_verification' },
+    })
+  },
+
   /**
    * Retrieve recent delivery logs (returns in-memory buffer synchronously for dev/test; use getDeliveryLogsAsync for MongoDB)
    */

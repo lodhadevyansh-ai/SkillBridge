@@ -1,6 +1,6 @@
-import path from 'path'
 import { studentStore } from '../db/studentStore.js'
 import { recruiterStore } from '../db/recruiterStore.js'
+import { cloudinaryService } from '../services/cloudinaryService.js'
 import { asyncHandler } from '../middleware/asyncHandler.js'
 import { AppError } from '../utils/AppError.js'
 
@@ -149,86 +149,46 @@ export const uploadResume = asyncHandler(async (req, res) => {
   if (!req.user?.id) {
     throw new AppError('Authentication required.', 401, 'UNAUTHORIZED')
   }
+  if (!req.verifiedFile || !req.verifiedFile.buffer) {
+    throw new AppError(
+      'Resume file is required. Please upload a valid PDF or DOCX file.',
+      400,
+      'MISSING_FILE'
+    )
+  }
+
   const studentId = req.user.id
-  const { name, fileSize, fileType, fileData, isDefault } = req.body
+  const { buffer, safeName, originalName, mime, size } = req.verifiedFile
+  const isDefault = req.body?.isDefault === true || req.body?.isDefault === 'true'
 
-  if (!name || typeof name !== 'string') {
-    throw new AppError('Resume file name is required.', 400, 'VALIDATION_ERROR')
-  }
-
-  const cleanBasename = path.basename(name).replace(/\0/g, '')
-  const ext = cleanBasename.split('.').pop()?.toLowerCase()
-  const allowedExtensions = ['pdf', 'docx', 'doc']
-
-  if (!ext || !allowedExtensions.includes(ext) || cleanBasename.split('.').length > 2) {
-    throw new AppError(
-      'Invalid file format. Please upload a single-extension PDF or DOCX file.',
-      400,
-      'INVALID_FILE_FORMAT'
-    )
-  }
-
-  const allowedMimeTypes = [
-    'application/pdf',
-    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    'application/msword',
-    'application/octet-stream',
-  ]
-
-  const incomingMime = (fileType || '').toLowerCase()
-  if (incomingMime && !allowedMimeTypes.includes(incomingMime)) {
-    throw new AppError(
-      'Disallowed file MIME type. Only PDF and Word documents are permitted.',
-      400,
-      'INVALID_MIME_TYPE'
-    )
-  }
-
-  const dangerousMimes = ['text/html', 'image/svg+xml', 'application/javascript', 'application/x-sh']
-  if (dangerousMimes.includes(incomingMime)) {
-    throw new AppError(
-      'Security violation: executable or script MIME types are rejected.',
-      400,
-      'SECURITY_VIOLATION'
-    )
-  }
-
-  const maxSizeBytes = 5 * 1024 * 1024
-  const size = Number(fileSize) || 250000
-  if (size > maxSizeBytes || size <= 0) {
-    throw new AppError('File size exceeds maximum allowed limit of 5 MB.', 400, 'FILE_TOO_LARGE')
-  }
-
-  const kb = Math.round(size / 1024)
+  const kb = Math.max(1, Math.round(size / 1024))
   const fileSizeFormatted = kb > 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`
-
-  const cloudName = process.env.CLOUDINARY_CLOUD_NAME || 'skillbridge'
   const timestamp = Date.now()
-  const safeName = cleanBasename.replace(/[^a-zA-Z0-9._-]/g, '_')
-  const cloudinaryUrl = `https://res.cloudinary.com/${cloudName}/raw/upload/v${timestamp}/resumes/${studentId}/${encodeURIComponent(
-    safeName
-  )}`
+  const publicId = `resumes/${studentId}/${timestamp}_${safeName}`
 
+  // Upload real binary buffer to Cloudinary as a private authenticated raw asset
+  const cloudUpload = await cloudinaryService.uploadBuffer(buffer, {
+    folder: `resumes/${studentId}`,
+    publicId,
+    resourceType: 'raw',
+  })
+
+  // Store private publicId & metadata only (never expose or fabricate a public URL)
   const newResume = await studentStore.addResume(studentId, {
     name: safeName,
-    originalName: cleanBasename,
+    originalName,
     fileSize: size,
     fileSizeFormatted,
-    fileType:
-      fileType ||
-      (ext === 'pdf'
-        ? 'application/pdf'
-        : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),
-    url: cloudinaryUrl,
-    publicId: `resumes/${studentId}/${timestamp}_${safeName}`,
-    isDefault: Boolean(isDefault),
-    fileData: fileData || null,
+    fileType: mime,
+    url: '', // Private authenticated asset — access exclusively via GET /api/student/resumes/:id/access
+    publicId: cloudUpload.publicId,
+    isDefault,
   })
 
   return res.status(201).json({
     success: true,
     data: newResume,
-    message: 'Resume uploaded successfully to Cloudinary storage',
+    message: 'Resume uploaded securely to private cloud storage.',
   })
 })
 
@@ -241,7 +201,16 @@ export const deleteResume = asyncHandler(async (req, res) => {
     throw new AppError('Resume ID is required', 400, 'BAD_REQUEST')
   }
 
+  const existingResumes = await studentStore.getResumes(req.user.id)
+  const target = existingResumes.find((r) => r.id === resumeId)
   const result = await studentStore.deleteResume(req.user.id, resumeId)
+
+  if (target?.publicId) {
+    await cloudinaryService.deleteFile(target.publicId, 'raw').catch((err) => {
+      console.warn('[StudentController] Cloudinary delete warning:', err.message)
+    })
+  }
+
   return res.status(200).json({
     success: true,
     data: result,
@@ -284,10 +253,19 @@ export const getResumeAccess = asyncHandler(async (req, res) => {
         'FORBIDDEN'
       )
     }
+
+    const signed = cloudinaryService.generateSignedDownloadUrl(
+      found.publicId || `resumes/${callerId}/${found.name}`,
+      300,
+      'raw'
+    )
+
     return res.status(200).json({
       success: true,
       data: {
-        url: found.url,
+        url: signed.url,
+        expiresAt: signed.expiresAt,
+        expiresInSec: signed.expiresInSec,
         name: found.name,
         authorizedRole: 'student_owner',
       },

@@ -285,5 +285,65 @@ Meeting Link: ${meetingUrl || trackingUrl}
 
     return { subject, html, text }
   },
+
+  /**
+   * 6. Password Reset Link
+   */
+  passwordReset({ name, resetUrl, expiresInMinutes = 60 }) {
+    const subject = 'Reset Your SkillBridge Password'
+
+    const html = wrapInEmailLayout(
+      subject,
+      `
+      <h1 class="title">Reset your password</h1>
+      <p class="body-text">
+        Hi ${name || 'there'}, we received a request to reset the password for your SkillBridge account.
+      </p>
+      <p class="body-text">
+        Click the button below to choose a new password. This link is single-use and expires in <strong>${expiresInMinutes} minutes</strong>.
+      </p>
+      <a href="${resetUrl}" class="btn">Reset Password →</a>
+      <p class="body-text" style="font-size: 12px; color: #64748B; margin-top: 20px;">
+        If you did not request a password reset, you can safely ignore this email. Your existing password will remain unchanged.
+      </p>
+      `
+    )
+
+    const text = `Hi ${name || 'there'},
+Reset your SkillBridge password using this single-use link (valid for ${expiresInMinutes} minutes):
+${resetUrl}
+If you did not request this, you can safely ignore this email.
+- SkillBridge Team`
+
+    return { subject, html, text }
+  },
+
+  /**
+   * 7. Email Verification Link
+   */
+  emailVerification({ name, verifyUrl, expiresInHours = 24 }) {
+    const subject = 'Verify Your SkillBridge Email Address'
+
+    const html = wrapInEmailLayout(
+      subject,
+      `
+      <h1 class="title">Verify your email address</h1>
+      <p class="body-text">
+        Hi ${name || 'there'}, welcome to SkillBridge! Please confirm your email address to secure your account and unlock full platform notifications.
+      </p>
+      <a href="${verifyUrl}" class="btn">Verify Email Address →</a>
+      <p class="body-text" style="font-size: 12px; color: #64748B; margin-top: 20px;">
+        This verification link is single-use and expires in ${expiresInHours} hours.
+      </p>
+      `
+    )
+
+    const text = `Hi ${name || 'there'},
+Please verify your SkillBridge email address using this link (valid for ${expiresInHours} hours):
+${verifyUrl}
+- SkillBridge Team`
+
+    return { subject, html, text }
+  },
 }
 

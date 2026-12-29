@@ -1,46 +1,167 @@
+import { v2 as cloudinary } from 'cloudinary'
+import crypto from 'crypto'
+import { AppError } from '../utils/AppError.js'
+
+function isCloudinaryConfigured() {
+  return Boolean(
+    process.env.CLOUDINARY_CLOUD_NAME &&
+      process.env.CLOUDINARY_API_KEY &&
+      process.env.CLOUDINARY_API_SECRET
+  )
+}
+
+function configureCloudinary() {
+  if (!isCloudinaryConfigured()) return false
+  cloudinary.config({
+    cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+    api_key: process.env.CLOUDINARY_API_KEY,
+    api_secret: process.env.CLOUDINARY_API_SECRET,
+    secure: true,
+  })
+  return true
+}
+
 /**
  * SkillBridge Cloudinary Storage Service
- * Manages secure file cleanup for deleted user accounts (resumes, avatar pictures).
- * Strictly guarantees that only the specified user's assets are deleted,
- * preventing accidental deletion of files belonging to other users.
+ * Uploads real binary buffers as private authenticated raw assets, generates time-limited
+ * signed download URLs, and cleans up deleted user assets safely.
  */
-
 export const cloudinaryService = {
+  isConfigured: isCloudinaryConfigured,
+
+  /**
+   * Upload a verified binary buffer to Cloudinary as a private authenticated asset.
+   * Never fabricates a public URL; in production, fails cleanly if Cloudinary is unconfigured.
+   *
+   * @param {Buffer} buffer
+   * @param {Object} options - { folder, publicId, resourceType }
+   */
+  async uploadBuffer(buffer, { folder = 'resumes', publicId, resourceType = 'raw' } = {}) {
+    if (!buffer || !Buffer.isBuffer(buffer) || buffer.length === 0) {
+      throw new AppError('Cannot upload empty file buffer.', 400, 'MISSING_FILE')
+    }
+
+    if (configureCloudinary()) {
+      return new Promise((resolve, reject) => {
+        const uploadStream = cloudinary.uploader.upload_stream(
+          {
+            resource_type: resourceType,
+            type: 'authenticated',
+            folder: publicId?.includes('/') ? undefined : folder,
+            public_id: publicId,
+            overwrite: false,
+          },
+          (err, result) => {
+            if (err || !result) {
+              return reject(
+                new AppError(
+                  `Failed to store file securely in cloud storage: ${err?.message || 'Unknown error'}`,
+                  502,
+                  'CLOUDINARY_UPLOAD_FAILED'
+                )
+              )
+            }
+            return resolve({
+              success: true,
+              publicId: result.public_id,
+              resourceType: result.resource_type || resourceType,
+              bytes: result.bytes || buffer.length,
+              format: result.format || null,
+              version: result.version || null,
+              accessMode: 'authenticated',
+            })
+          }
+        )
+        uploadStream.end(buffer)
+      })
+    }
+
+    if (process.env.NODE_ENV === 'production') {
+      throw new AppError(
+        'Cloud file storage is not configured on the server.',
+        503,
+        'CLOUDINARY_NOT_CONFIGURED'
+      )
+    }
+
+    // Non-production local/CI fallback when Cloudinary credentials are absent
+    const finalPublicId = publicId || `${folder}/${Date.now()}_${crypto.randomBytes(6).toString('hex')}`
+    return {
+      success: true,
+      simulated: true,
+      publicId: finalPublicId,
+      resourceType,
+      bytes: buffer.length,
+      accessMode: 'authenticated',
+    }
+  },
+
+  /**
+   * Generate a time-limited signed download URL for a private authenticated asset.
+   *
+   * @param {string} publicId
+   * @param {number} [expiresInSec=300] - Default 5 minutes
+   * @param {string} [resourceType='raw']
+   */
+  generateSignedDownloadUrl(publicId, expiresInSec = 300, resourceType = 'raw') {
+    if (!publicId) {
+      throw new AppError('Asset public ID is required to generate signed URL.', 400, 'BAD_REQUEST')
+    }
+
+    const ttlSec = Math.min(Math.max(30, Number(expiresInSec) || 300), 3600)
+    const expiresAt = Math.floor(Date.now() / 1000) + ttlSec
+
+    if (configureCloudinary()) {
+      const signedUrl = cloudinary.url(publicId, {
+        resource_type: resourceType,
+        type: 'authenticated',
+        sign_url: true,
+        secure: true,
+        expires_at: expiresAt,
+      })
+      return {
+        url: signedUrl,
+        expiresAt: new Date(expiresAt * 1000).toISOString(),
+        expiresInSec: ttlSec,
+      }
+    }
+
+    if (process.env.NODE_ENV === 'production') {
+      throw new AppError(
+        'Cloud file storage is not configured on the server.',
+        503,
+        'CLOUDINARY_NOT_CONFIGURED'
+      )
+    }
+
+    // Deterministic HMAC-signed URL strictly for non-production test environments without Cloudinary credentials
+    const secret = process.env.JWT_SECRET || 'skillbridge_dev_signed_url_secret'
+    const sig = crypto
+      .createHmac('sha256', secret)
+      .update(`${publicId}:${expiresAt}`)
+      .digest('base64url')
+      .slice(0, 16)
+
+    return {
+      url: `https://res.cloudinary.com/skillbridge-dev/${resourceType}/authenticated/s--${sig}--/${encodeURI(publicId)}?expires_at=${expiresAt}`,
+      expiresAt: new Date(expiresAt * 1000).toISOString(),
+      expiresInSec: ttlSec,
+      simulated: true,
+    }
+  },
+
   /**
    * Delete an asset from Cloudinary storage
-   * @param {string} publicId - The Cloudinary public ID of the resource
-   * @param {string} resourceType - 'raw' (resumes, documents) or 'image' (avatars)
    */
   async deleteFile(publicId, resourceType = 'raw') {
     if (!publicId) return { success: false, message: 'No public ID provided' }
 
-    const cloudName = process.env.CLOUDINARY_CLOUD_NAME
-    const apiKey = process.env.CLOUDINARY_API_KEY
-    const apiSecret = process.env.CLOUDINARY_API_SECRET
-
-    // If production Cloudinary credentials are configured, execute remote destruction
-    if (cloudName && apiKey && apiSecret) {
+    if (configureCloudinary()) {
       try {
-        const timestamp = Math.floor(Date.now() / 1000)
-        // Compute Cloudinary SHA-1 signature
-        const crypto = await import('crypto')
-        const toSign = `public_id=${publicId}&timestamp=${timestamp}${apiSecret}`
-        const signature = crypto.createHash('sha1').update(toSign).digest('hex')
-
-        const formData = new URLSearchParams()
-        formData.append('public_id', publicId)
-        formData.append('api_key', apiKey)
-        formData.append('timestamp', timestamp.toString())
-        formData.append('signature', signature)
-
-        const res = await fetch(
-          `https://api.cloudinary.com/v1_1/${cloudName}/${resourceType}/destroy`,
-          {
-            method: 'POST',
-            body: formData,
-          }
-        )
-        const result = await res.json()
+        const result = await cloudinary.uploader.destroy(publicId, {
+          resource_type: resourceType,
+          type: 'authenticated',
+        })
         return { success: result.result === 'ok' || result.result === 'not found', result }
       } catch (err) {
         console.warn(`[CloudinaryService] Warning destroying file ${publicId}:`, err.message)
@@ -48,8 +169,6 @@ export const cloudinaryService = {
       }
     }
 
-    // In local development / test environments without Cloudinary credentials:
-    // Safely simulate and record file destruction to prevent orphaned files
     return {
       success: true,
       simulated: true,
@@ -60,19 +179,16 @@ export const cloudinaryService = {
 
   /**
    * Clean up all personal uploaded files belonging to a specific user
-   * @param {string} userId - The user ID whose assets should be cleaned up
-   * @param {Object} options - { resumes: Array, avatarUrl: String }
    */
   async cleanupUserFiles(userId, { resumes = [], avatarUrl = null } = {}) {
     if (!userId) return { success: false, deletedCount: 0 }
 
     const results = []
 
-    // 1. Clean up student resumes (only files scoped to this user)
     if (Array.isArray(resumes)) {
       for (const resume of resumes) {
-        const publicId = resume.publicId || (resume.url ? this.extractPublicIdFromUrl(resume.url) : null)
-        // Strict safety check: Must contain or start with the user's ID
+        const publicId =
+          resume.publicId || (resume.url ? this.extractPublicIdFromUrl(resume.url) : null)
         if (publicId && (publicId.includes(userId) || publicId.startsWith(`resumes/${userId}`))) {
           const res = await this.deleteFile(publicId, 'raw')
           results.push({ type: 'resume', publicId, status: res.success ? 'deleted' : 'failed' })
@@ -80,7 +196,6 @@ export const cloudinaryService = {
       }
     }
 
-    // 2. Clean up profile picture / avatar if hosted on Cloudinary
     if (avatarUrl && avatarUrl.includes('cloudinary.com') && avatarUrl.includes(userId)) {
       const publicId = this.extractPublicIdFromUrl(avatarUrl)
       if (publicId) {
@@ -97,21 +212,15 @@ export const cloudinaryService = {
     }
   },
 
-  /**
-   * Extract public ID from a standard Cloudinary URL
-   */
   extractPublicIdFromUrl(url) {
     if (!url || typeof url !== 'string') return null
     try {
-      const parts = url.split('/upload/')
+      const parts = url.split(/\/(?:upload|authenticated)\//)
       if (parts.length < 2) return null
-      // Remove version prefix (e.g. v1730485920/)
-      const afterUpload = parts[1].replace(/^v\d+\//, '')
-      // Strip file extension
+      const afterUpload = parts[1].replace(/^s--[^-]+--\//, '').replace(/^v\d+\//, '').split('?')[0]
       return afterUpload.replace(/\.[^/.]+$/, '')
     } catch {
       return null
     }
   },
 }
-

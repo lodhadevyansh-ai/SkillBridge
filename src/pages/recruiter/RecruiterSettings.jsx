@@ -12,6 +12,7 @@ import {
   Textarea,
 } from '../../components/ui'
 import { DeleteAccountSection } from '../../components/settings/DeleteAccountSection'
+import { ActiveSessionsSection } from '../../components/settings/ActiveSessionsSection'
 import { useAuth } from '../../hooks/useAuth'
 import { recruiterService } from '../../services/recruiterService'
 
@@ -238,6 +239,9 @@ export function RecruiterSettings() {
           </div>
         </form>
       )}
+
+      {/* Active Sessions Management */}
+      <ActiveSessionsSection />
 
       {/* Permanent Account Deletion Section */}
       <DeleteAccountSection />
