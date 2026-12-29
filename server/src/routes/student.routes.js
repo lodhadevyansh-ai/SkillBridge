@@ -39,19 +39,360 @@ const resumeUploadLimiter = rateLimit({
   },
 })
 
+/**
+ * @openapi
+ * /api/student/dashboard:
+ *   get:
+ *     operationId: getStudentDashboard
+ *     tags: [Students]
+ *     summary: Retrieve complete student dashboard payload
+ *     description: Returns aggregated dashboard statistics, recent applications, saved jobs, and profile completion insights for the authenticated student.
+ *     x-required-role: student
+ *     security:
+ *       - bearerAuth: []
+ *       - accessTokenCookie: []
+ *     responses:
+ *       '200':
+ *         description: Student dashboard retrieved.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 data: { type: object, additionalProperties: true }
+ *       '401':
+ *         $ref: '#/components/responses/Unauthorized'
+ *       '403':
+ *         $ref: '#/components/responses/Forbidden'
+ */
 // All routes require authenticated student role
 router.get('/dashboard', authenticateToken, requireRole('student'), getStudentDashboard)
+
+/**
+ * @openapi
+ * /api/student/dashboard/stats:
+ *   get:
+ *     operationId: getStudentDashboardStats
+ *     tags: [Students]
+ *     summary: Retrieve student dashboard KPI statistics
+ *     description: Returns application counts, interview counts, saved job counts, and profile strength metrics for the authenticated student.
+ *     x-required-role: student
+ *     security:
+ *       - bearerAuth: []
+ *       - accessTokenCookie: []
+ *     responses:
+ *       '200':
+ *         description: Student stats retrieved.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 stats: { type: object, additionalProperties: true }
+ *       '401':
+ *         $ref: '#/components/responses/Unauthorized'
+ *       '403':
+ *         $ref: '#/components/responses/Forbidden'
+ */
 router.get('/dashboard/stats', authenticateToken, requireRole('student'), getStudentDashboardStats)
+
+/**
+ * @openapi
+ * /api/student/analytics:
+ *   get:
+ *     operationId: getStudentAnalytics
+ *     tags: [Students]
+ *     summary: Retrieve student career analytics
+ *     description: Returns application funnel breakdown, match-score trends, and profile readiness metrics for the authenticated student.
+ *     x-required-role: student
+ *     security:
+ *       - bearerAuth: []
+ *       - accessTokenCookie: []
+ *     responses:
+ *       '200':
+ *         description: Student analytics retrieved.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 analytics: { type: object, additionalProperties: true }
+ *       '401':
+ *         $ref: '#/components/responses/Unauthorized'
+ *       '403':
+ *         $ref: '#/components/responses/Forbidden'
+ */
 router.get('/analytics', authenticateToken, requireRole('student'), getStudentAnalytics)
+
+/**
+ * @openapi
+ * /api/student/jobs/{id}/save:
+ *   post:
+ *     operationId: studentToggleSaveJob
+ *     tags: [Students]
+ *     summary: Toggle bookmark on a job posting
+ *     description: Adds or removes the specified job ID from the authenticated student's saved jobs list.
+ *     x-required-role: student
+ *     security:
+ *       - bearerAuth: []
+ *       - accessTokenCookie: []
+ *         csrfTokenHeader: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       '200':
+ *         description: Bookmark toggled.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 saved: { type: boolean }
+ *                 message: { type: string }
+ *       '401':
+ *         $ref: '#/components/responses/Unauthorized'
+ *       '403':
+ *         $ref: '#/components/responses/Forbidden'
+ */
 router.post('/jobs/:id/save', authenticateToken, requireRole('student'), toggleSaveJob)
+
+/**
+ * @openapi
+ * /api/student/saved-jobs:
+ *   get:
+ *     operationId: getStudentSavedJobs
+ *     tags: [Students]
+ *     summary: List bookmarked jobs for the authenticated student
+ *     description: Returns full job cards for all jobs saved by the authenticated student.
+ *     x-required-role: student
+ *     security:
+ *       - bearerAuth: []
+ *       - accessTokenCookie: []
+ *     responses:
+ *       '200':
+ *         description: Saved jobs retrieved.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 savedJobs:
+ *                   type: array
+ *                   items: { $ref: '#/components/schemas/Job' }
+ *       '401':
+ *         $ref: '#/components/responses/Unauthorized'
+ *       '403':
+ *         $ref: '#/components/responses/Forbidden'
+ */
 router.get('/saved-jobs', authenticateToken, requireRole('student'), getSavedJobs)
+
+/**
+ * @openapi
+ * /api/student/saved-jobs/{id}:
+ *   delete:
+ *     operationId: removeStudentSavedJob
+ *     tags: [Students]
+ *     summary: Remove a job from student's saved bookmarks
+ *     description: Removes the given job ID from the authenticated student's saved jobs list.
+ *     x-required-role: student
+ *     security:
+ *       - bearerAuth: []
+ *       - accessTokenCookie: []
+ *         csrfTokenHeader: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       '200':
+ *         description: Saved job removed.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/SuccessMessageResponse'
+ *       '401':
+ *         $ref: '#/components/responses/Unauthorized'
+ *       '403':
+ *         $ref: '#/components/responses/Forbidden'
+ */
 router.delete('/saved-jobs/:id', authenticateToken, requireRole('student'), removeSavedJob)
+
+/**
+ * @openapi
+ * /api/student/applications:
+ *   get:
+ *     operationId: getStudentApplicationHistory
+ *     tags: [Students, Applications]
+ *     summary: Retrieve authenticated student's application history
+ *     description: Returns all job applications submitted by the authenticated student ordered by `appliedAt` descending.
+ *     x-required-role: student
+ *     security:
+ *       - bearerAuth: []
+ *       - accessTokenCookie: []
+ *     responses:
+ *       '200':
+ *         description: Application history retrieved.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 applications:
+ *                   type: array
+ *                   items: { $ref: '#/components/schemas/Application' }
+ *       '401':
+ *         $ref: '#/components/responses/Unauthorized'
+ *       '403':
+ *         $ref: '#/components/responses/Forbidden'
+ */
 router.get('/applications', authenticateToken, requireRole('student'), getStudentApplications)
 
+/**
+ * @openapi
+ * /api/student/profile:
+ *   get:
+ *     operationId: getStudentProfile
+ *     tags: [Students]
+ *     summary: Retrieve authenticated student's profile
+ *     description: Returns the complete student profile including skills, education, experience, projects, and stored resume metadata.
+ *     x-required-role: student
+ *     security:
+ *       - bearerAuth: []
+ *       - accessTokenCookie: []
+ *     responses:
+ *       '200':
+ *         description: Student profile retrieved.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 profile: { $ref: '#/components/schemas/StudentProfile' }
+ *       '401':
+ *         $ref: '#/components/responses/Unauthorized'
+ *       '403':
+ *         $ref: '#/components/responses/Forbidden'
+ *   put:
+ *     operationId: updateStudentProfile
+ *     tags: [Students]
+ *     summary: Update authenticated student's profile
+ *     description: Validates and persists profile changes (headline, bio, skills, education, experience, projects, links) and recalculates profile strength.
+ *     x-required-role: student
+ *     security:
+ *       - bearerAuth: []
+ *       - accessTokenCookie: []
+ *         csrfTokenHeader: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/UpdateStudentProfileRequest'
+ *     responses:
+ *       '200':
+ *         description: Student profile updated.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 profile: { $ref: '#/components/schemas/StudentProfile' }
+ *       '400':
+ *         $ref: '#/components/responses/BadRequest'
+ *       '401':
+ *         $ref: '#/components/responses/Unauthorized'
+ *       '403':
+ *         $ref: '#/components/responses/Forbidden'
+ */
 // Profile endpoints
 router.get('/profile', authenticateToken, requireRole('student'), getProfile)
 router.put('/profile', authenticateToken, requireRole('student'), validateBody(updateProfileSchema), updateProfile)
 
+/**
+ * @openapi
+ * /api/student/resumes:
+ *   get:
+ *     operationId: listStudentResumes
+ *     tags: [Resumes, Students]
+ *     summary: List uploaded resumes for the authenticated student
+ *     description: Returns stored private resume metadata (public unsigned URLs are never exposed).
+ *     x-required-role: student
+ *     security:
+ *       - bearerAuth: []
+ *       - accessTokenCookie: []
+ *     responses:
+ *       '200':
+ *         description: Resumes list retrieved.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 resumes:
+ *                   type: array
+ *                   items: { $ref: '#/components/schemas/ResumeMetadata' }
+ *       '401':
+ *         $ref: '#/components/responses/Unauthorized'
+ *       '403':
+ *         $ref: '#/components/responses/Forbidden'
+ *   post:
+ *     operationId: uploadStudentResume
+ *     tags: [Resumes, Students]
+ *     summary: Upload a binary PDF or DOCX resume (max 5 MB)
+ *     description: Accepts `multipart/form-data` with field `resume` (or `file`). Performs server-side binary magic-byte inspection via `file-type` and DOCX structural validation, rejects disguised executables/corrupted files and files over 5 MB, and uploads private authenticated raw assets to Cloudinary. Rate limited to 25 uploads / 15 min.
+ *     x-required-role: student
+ *     security:
+ *       - bearerAuth: []
+ *       - accessTokenCookie: []
+ *         csrfTokenHeader: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             required: [resume]
+ *             properties:
+ *               resume:
+ *                 type: string
+ *                 format: binary
+ *                 description: PDF or DOCX resume file (maximum 5 MB).
+ *               isDefault:
+ *                 type: boolean
+ *                 description: Whether to mark the uploaded resume as default.
+ *     responses:
+ *       '201':
+ *         description: Resume uploaded and validated successfully.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 message: { type: string }
+ *                 resume: { $ref: '#/components/schemas/ResumeMetadata' }
+ *       '400':
+ *         $ref: '#/components/responses/BadRequest'
+ *       '401':
+ *         $ref: '#/components/responses/Unauthorized'
+ *       '403':
+ *         $ref: '#/components/responses/Forbidden'
+ *       '429':
+ *         $ref: '#/components/responses/TooManyRequests'
+ */
 // Resumes endpoints
 router.get('/resumes', authenticateToken, requireRole('student'), getResumes)
 router.post(
@@ -62,9 +403,116 @@ router.post(
   resumeUploadMiddleware,
   uploadResume
 )
+
+/**
+ * @openapi
+ * /api/student/resumes/{id}:
+ *   delete:
+ *     operationId: deleteStudentResume
+ *     tags: [Resumes, Students]
+ *     summary: Delete an owned resume
+ *     description: Deletes the specified resume owned by the authenticated student from metadata storage and private asset storage.
+ *     x-required-role: student
+ *     security:
+ *       - bearerAuth: []
+ *       - accessTokenCookie: []
+ *         csrfTokenHeader: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       '200':
+ *         description: Resume deleted successfully.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/SuccessMessageResponse'
+ *       '401':
+ *         $ref: '#/components/responses/Unauthorized'
+ *       '403':
+ *         $ref: '#/components/responses/Forbidden'
+ *       '404':
+ *         $ref: '#/components/responses/NotFound'
+ */
 router.delete('/resumes/:id', authenticateToken, requireRole('student'), deleteResume)
+
+/**
+ * @openapi
+ * /api/student/resumes/{id}/default:
+ *   patch:
+ *     operationId: setDefaultStudentResume
+ *     tags: [Resumes, Students]
+ *     summary: Set an owned resume as the default resume
+ *     description: Marks the specified resume as the authenticated student's default resume for job applications.
+ *     x-required-role: student
+ *     security:
+ *       - bearerAuth: []
+ *       - accessTokenCookie: []
+ *         csrfTokenHeader: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       '200':
+ *         description: Default resume updated.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 resumes:
+ *                   type: array
+ *                   items: { $ref: '#/components/schemas/ResumeMetadata' }
+ *       '401':
+ *         $ref: '#/components/responses/Unauthorized'
+ *       '403':
+ *         $ref: '#/components/responses/Forbidden'
+ *       '404':
+ *         $ref: '#/components/responses/NotFound'
+ */
 router.patch('/resumes/:id/default', authenticateToken, requireRole('student'), setDefaultResume)
 
+/**
+ * @openapi
+ * /api/student/resumes/{id}/access:
+ *   get:
+ *     operationId: getSignedResumeAccessUrl
+ *     tags: [Resumes]
+ *     summary: Generate a time-limited signed download URL for a private resume
+ *     description: Verifies ownership/authorization (accessible only to the student owner, a recruiter with an application from that student, or an admin) and returns a short-lived signed Cloudinary download URL.
+ *     x-required-role: authenticated
+ *     security:
+ *       - bearerAuth: []
+ *       - accessTokenCookie: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       '200':
+ *         description: Signed download URL generated.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 downloadUrl: { type: string, format: uri }
+ *                 expiresInSeconds: { type: integer, example: 300 }
+ *                 resume: { $ref: '#/components/schemas/ResumeMetadata' }
+ *       '401':
+ *         $ref: '#/components/responses/Unauthorized'
+ *       '403':
+ *         $ref: '#/components/responses/Forbidden'
+ *       '404':
+ *         $ref: '#/components/responses/NotFound'
+ */
 // Protected resume download/access check (accessible to student owner, job recruiter, or admin)
 router.get('/resumes/:id/access', authenticateToken, getResumeAccess)
 

@@ -8,7 +8,9 @@ import cors from 'cors'
 import helmet from 'helmet'
 import rateLimit from 'express-rate-limit'
 import cookieParser from 'cookie-parser'
+import swaggerUi from 'swagger-ui-express'
 import { isDatabaseConnected, getConnectionState } from './config/database.js'
+import { buildOpenApiSpec, isApiDocsEnabled, swaggerUiOptions } from './config/swagger.js'
 import { ensureCsrfCookie, verifyCsrf } from './middleware/csrf.middleware.js'
 
 import authRoutes from './routes/auth.routes.js'
@@ -195,9 +197,33 @@ app.use('/api/auth/login', authLimiter)
 app.use('/api/auth/register', authLimiter)
 
 // ==========================================
-// 7. HEALTH CHECK
+// 7. HEALTH CHECK & API DOCUMENTATION
 // ==========================================
 
+/**
+ * @openapi
+ * /api/health:
+ *   get:
+ *     operationId: getServiceHealth
+ *     tags: [Health]
+ *     summary: Check backend liveness and MongoDB connectivity
+ *     description: Returns service health status and MongoDB connection state. In production, returns HTTP 503 if MongoDB Atlas is disconnected.
+ *     x-required-role: public
+ *     security: []
+ *     responses:
+ *       '200':
+ *         description: Service is healthy.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/HealthResponse'
+ *       '503':
+ *         description: Service is unhealthy (MongoDB disconnected in production).
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/HealthResponse'
+ */
 app.get('/api/health', (req, res) => {
   const isConnected = isDatabaseConnected()
   const dbState = getConnectionState()
@@ -249,6 +275,50 @@ app.use('/api/admin', adminRoutes)
 
 // Notifications
 app.use('/api/notifications', notificationRoutes)
+
+// ==========================================
+// 8.5. OPENAPI 3.1 SPECIFICATION & SWAGGER UI
+// ==========================================
+
+const openApiSpec = buildOpenApiSpec()
+
+const apiDocsGate = (req, res, next) => {
+  if (!isApiDocsEnabled()) {
+    return res.status(404).json({
+      success: false,
+      code: 'NOT_FOUND',
+      message: `API endpoint '${req.originalUrl}' not found`,
+    })
+  }
+  return next()
+}
+
+// Route-scoped CSP for Swagger UI only (global Helmet CSP remains unchanged)
+const swaggerCspMiddleware = helmet.contentSecurityPolicy({
+  directives: {
+    defaultSrc: ["'self'"],
+    scriptSrc: ["'self'", "'unsafe-inline'"],
+    styleSrc: ["'self'", "'unsafe-inline'"],
+    imgSrc: ["'self'", 'data:', 'blob:', 'https://validator.swagger.io'],
+    connectSrc: ["'self'", ...configuredFrontendOrigins],
+    fontSrc: ["'self'", 'data:'],
+    objectSrc: ["'none'"],
+    frameSrc: ["'none'"],
+  },
+})
+
+app.get('/api/docs.json', apiDocsGate, (req, res) => {
+  res.setHeader('Content-Type', 'application/json; charset=utf-8')
+  res.status(200).json(openApiSpec)
+})
+
+app.use(
+  '/api/docs',
+  apiDocsGate,
+  swaggerCspMiddleware,
+  swaggerUi.serve,
+  swaggerUi.setup(openApiSpec, swaggerUiOptions)
+)
 
 // ==========================================
 // 9. API 404 HANDLER (NEVER FALLS TO HTML)

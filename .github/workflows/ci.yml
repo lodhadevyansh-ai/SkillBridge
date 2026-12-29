@@ -80,6 +80,9 @@ jobs:
       - name: Install Backend Dependencies
         run: npm --prefix server ci
 
+      - name: Validate OpenAPI 3.1 Specification & Route Coverage
+        run: npm --prefix server run docs:validate
+
       - name: Run Complete Backend Security & Regression Suite
         run: npm --prefix server test
 

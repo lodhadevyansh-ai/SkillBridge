@@ -1,0 +1,731 @@
+import path from 'path'
+import { fileURLToPath } from 'url'
+import swaggerJsdoc from 'swagger-jsdoc'
+
+const __filename = fileURLToPath(import.meta.url)
+const __dirname = path.dirname(__filename)
+
+const DEFAULT_PORT = process.env.PORT || 5000
+
+/**
+ * Determine whether API documentation endpoints (/api/docs and /api/docs.json)
+ * should be exposed for the current runtime environment.
+ *
+ * - Non-production (development/test): enabled by default unless ENABLE_API_DOCS === 'false'
+ * - Production: disabled by default unless ENABLE_API_DOCS === 'true'
+ */
+export function isApiDocsEnabled() {
+  const raw = process.env.ENABLE_API_DOCS
+  if (process.env.NODE_ENV === 'production') {
+    return raw === 'true'
+  }
+  return raw !== 'false'
+}
+
+function buildServers() {
+  const servers = [
+    {
+      url: '/',
+      description: 'Current Origin (Single-Service Unified Server)',
+    },
+    {
+      url: `http://localhost:${DEFAULT_PORT}`,
+      description: 'Local Development Server',
+    },
+  ]
+
+  const configuredProdUrl = (
+    process.env.API_DOCS_SERVER_URL ||
+    process.env.RENDER_EXTERNAL_URL ||
+    ''
+  )
+    .trim()
+    .replace(/\/+$/, '')
+
+  if (configuredProdUrl) {
+    servers.push({
+      url: configuredProdUrl,
+      description: 'Configured Deployment Server',
+    })
+  }
+
+  return servers
+}
+
+export const swaggerDefinition = {
+  openapi: '3.1.0',
+  info: {
+    title: 'SkillBridge API',
+    version: '1.0.0',
+    description: [
+      'REST API for **SkillBridge — Career & Recruitment Management Platform**.',
+      '',
+      '### Authentication & Session Lifecycle',
+      '- **Bearer JWT Authentication (`bearerAuth`)**: Login (`POST /api/auth/login`) and registration (`POST /api/auth/register`) return a short-lived JWT access token (`15m`) containing `userId`, `role`, and a unique `jti`. Send it as `Authorization: Bearer <token>`.',
+      '- **HTTP-Only Cookie Authentication (`accessTokenCookie` / `refreshTokenCookie`)**: Authentication endpoints also set an HTTP-only `token` cookie (`15m`) and an HTTP-only `refreshToken` cookie (`7d`, `path: /api/auth/refresh`, `sameSite: lax`, `secure` in production). These cookies are managed automatically by the browser and cannot be read or edited by client-side JavaScript.',
+      '- **Rotating Refresh Tokens & Reuse Detection**: `POST /api/auth/refresh` atomically rotates the `refreshToken` cookie and issues a new access token. Reusing an already-rotated refresh token triggers automatic revocation of the entire token family.',
+      '- **Persistent Revocation & Logout**: `POST /api/auth/logout` revokes the current refresh session, records the access token `jti` in `RevokedToken`, and clears auth cookies. `POST /api/auth/logout-all` revokes all active sessions for the user.',
+      '- **Double-Submit CSRF Protection (`csrfTokenHeader`)**: State-changing (`POST`, `PUT`, `PATCH`, `DELETE`) requests authenticated via cookies (including `POST /api/auth/refresh`) must send the `X-CSRF-Token` header matching the readable `skillbridge_csrf` cookie minted by `GET /api/auth/csrf-token`. Requests authenticated exclusively via `Authorization: Bearer <token>` (other than `/api/auth/refresh`) do not require a CSRF header.',
+    ].join('\n'),
+  },
+  servers: buildServers(),
+  tags: [
+    { name: 'Health', description: 'Service liveness and MongoDB connectivity probe' },
+    { name: 'Authentication', description: 'Registration, login, token refresh, password reset, email verification, and session management' },
+    { name: 'Students', description: 'Student dashboard, analytics, profile, saved jobs, and application shortcuts' },
+    { name: 'Resumes', description: 'Private binary resume upload (PDF/DOCX <= 5 MB), management, and signed download access' },
+    { name: 'Jobs', description: 'Public and student job discovery, skill matching, bookmarking, and application submission' },
+    { name: 'Applications', description: 'Student application tracking, details, and withdrawal' },
+    { name: 'Recruiters', description: 'Recruiter workspace, company profile, job lifecycle, candidate pipeline, interviews, and notes' },
+    { name: 'Admin', description: 'Platform governance, user moderation, job moderation, settings, analytics, and audit logs' },
+    { name: 'Notifications', description: 'User-scoped notification retrieval and read-state management' },
+  ],
+  components: {
+    securitySchemes: {
+      bearerAuth: {
+        type: 'http',
+        scheme: 'bearer',
+        bearerFormat: 'JWT',
+        description:
+          'Short-lived JWT access token (15m TTL) returned by POST /api/auth/login, POST /api/auth/register, or POST /api/auth/refresh.',
+      },
+      accessTokenCookie: {
+        type: 'apiKey',
+        in: 'cookie',
+        name: 'token',
+        description:
+          'HTTP-only access token cookie managed by the browser. Cookie-authenticated mutations also require the X-CSRF-Token header.',
+      },
+      refreshTokenCookie: {
+        type: 'apiKey',
+        in: 'cookie',
+        name: 'refreshToken',
+        description:
+          'HTTP-only rotating refresh token cookie (7d TTL, path=/api/auth/refresh) managed by the browser.',
+      },
+      csrfTokenHeader: {
+        type: 'apiKey',
+        in: 'header',
+        name: 'X-CSRF-Token',
+        description:
+          'Double-submit CSRF token matching the readable skillbridge_csrf cookie (obtainable via GET /api/auth/csrf-token). Required for cookie-authenticated state-changing requests and POST /api/auth/refresh.',
+      },
+    },
+    schemas: {
+      PaginationMeta: {
+        type: 'object',
+        description: 'Standardized pagination metadata (limit clamped at MAX_LIMIT = 50).',
+        required: ['page', 'limit', 'total', 'totalPages'],
+        properties: {
+          page: { type: 'integer', minimum: 1, maximum: 10000, example: 1 },
+          limit: { type: 'integer', minimum: 1, maximum: 50, example: 10 },
+          total: { type: 'integer', minimum: 0, example: 42 },
+          totalPages: { type: 'integer', minimum: 0, example: 5 },
+        },
+      },
+      ValidationIssue: {
+        type: 'object',
+        properties: {
+          field: { type: 'string', example: 'email' },
+          message: { type: 'string', example: 'Please enter a valid email address' },
+        },
+      },
+      ErrorResponse: {
+        type: 'object',
+        description: 'Standardized operational error envelope returned by SkillBridge API endpoints.',
+        required: ['success', 'message'],
+        properties: {
+          success: { type: 'boolean', enum: [false], example: false },
+          message: { type: 'string', example: 'Resource not found' },
+          code: { type: 'string', nullable: true, example: 'NOT_FOUND' },
+          error: { type: 'string', nullable: true, description: 'Optional concise error summary.' },
+          errors: {
+            type: 'array',
+            items: { $ref: '#/components/schemas/ValidationIssue' },
+            description: 'Field-level validation issues when input validation fails.',
+          },
+          details: {
+            type: 'object',
+            additionalProperties: true,
+            nullable: true,
+            description: 'Optional structured operational details (never contains stack traces or secrets).',
+          },
+        },
+      },
+      SuccessMessageResponse: {
+        type: 'object',
+        required: ['success', 'message'],
+        properties: {
+          success: { type: 'boolean', enum: [true], example: true },
+          message: { type: 'string', example: 'Operation completed successfully.' },
+        },
+      },
+      HealthResponse: {
+        type: 'object',
+        required: ['success', 'status', 'database', 'service', 'environment', 'timestamp'],
+        properties: {
+          success: { type: 'boolean', example: true },
+          status: { type: 'string', enum: ['healthy', 'unhealthy'], example: 'healthy' },
+          database: { type: 'string', example: 'connected' },
+          service: { type: 'string', example: 'SkillBridge Unified Single-Service Server' },
+          environment: { type: 'string', example: 'production' },
+          timestamp: { type: 'string', format: 'date-time' },
+        },
+      },
+      CsrfTokenResponse: {
+        type: 'object',
+        required: ['success', 'csrfToken'],
+        properties: {
+          success: { type: 'boolean', example: true },
+          csrfToken: {
+            type: 'string',
+            description: 'Opaque double-submit token also written to the skillbridge_csrf cookie.',
+            example: '<opaque-csrf-token>',
+          },
+        },
+      },
+      User: {
+        type: 'object',
+        description: 'Public user representation. Sensitive fields (passwordHash, token hashes) are never exposed.',
+        required: ['id', 'fullName', 'email', 'role'],
+        properties: {
+          id: { type: 'string', example: 'usr_1710000000000' },
+          fullName: { type: 'string', minLength: 2, maxLength: 80, example: 'Aarav Sharma' },
+          email: { type: 'string', format: 'email', example: 'aarav.sharma@university.edu' },
+          role: { type: 'string', enum: ['student', 'recruiter', 'admin'], example: 'student' },
+          companyName: { type: 'string', nullable: true, example: 'Acme Cloud' },
+          status: { type: 'string', enum: ['active', 'suspended', 'archived'], example: 'active' },
+          isVerified: { type: 'boolean', example: true },
+          emailVerifiedAt: { type: 'string', format: 'date-time', nullable: true },
+          lastLoginAt: { type: 'string', format: 'date-time', nullable: true },
+          createdAt: { type: 'string', format: 'date-time' },
+          updatedAt: { type: 'string', format: 'date-time' },
+        },
+      },
+      AuthResponse: {
+        type: 'object',
+        required: ['success', 'user'],
+        properties: {
+          success: { type: 'boolean', example: true },
+          message: { type: 'string', example: 'Login successful' },
+          token: {
+            type: 'string',
+            description: 'Short-lived JWT access token (15m).',
+            example: '<jwt-access-token>',
+          },
+          expiresIn: { type: 'string', example: '15m' },
+          user: { $ref: '#/components/schemas/User' },
+        },
+      },
+      SessionInfo: {
+        type: 'object',
+        description: 'Active refresh-token session metadata (raw token hashes are never returned).',
+        required: ['id', 'createdAt', 'expiresAt'],
+        properties: {
+          id: { type: 'string', example: '675f1a2b3c4d5e6f7a8b9c0d' },
+          familyId: { type: 'string', example: 'fam_9a8b7c6d' },
+          userAgent: { type: 'string', example: 'Mozilla/5.0' },
+          ipAddress: { type: 'string', example: '127.0.0.1' },
+          createdAt: { type: 'string', format: 'date-time' },
+          lastUsedAt: { type: 'string', format: 'date-time', nullable: true },
+          expiresAt: { type: 'string', format: 'date-time' },
+          isCurrent: { type: 'boolean', example: true },
+        },
+      },
+      Job: {
+        type: 'object',
+        required: ['id', 'title', 'company', 'status'],
+        properties: {
+          id: { type: 'string', example: 'job-1' },
+          title: { type: 'string', minLength: 3, maxLength: 120, example: 'Frontend Developer' },
+          company: { type: 'string', example: 'Razorpay' },
+          recruiterId: { type: 'string', nullable: true, example: 'rec-1' },
+          type: { type: 'string', example: 'Full-time' },
+          arrangement: { type: 'string', example: 'Hybrid' },
+          location: { type: 'string', example: 'Bengaluru, India' },
+          experience: { type: 'string', example: '0-2 years' },
+          stipend: { type: 'string', example: '₹12–16 LPA' },
+          minSalary: { type: 'number', minimum: 0, example: 1200000 },
+          maxSalary: { type: 'number', minimum: 0, example: 1600000 },
+          description: { type: 'string', minLength: 10, maxLength: 5000 },
+          responsibilities: { type: 'array', items: { type: 'string' } },
+          requirements: { type: 'array', items: { type: 'string' } },
+          skills: { type: 'array', items: { type: 'string' }, example: ['React', 'TypeScript', 'Node.js'] },
+          status: {
+            type: 'string',
+            enum: ['Active', 'Draft', 'Closed', 'Under Review'],
+            example: 'Active',
+          },
+          isArchived: { type: 'boolean', example: false },
+          deletedAt: { type: 'string', format: 'date-time', nullable: true },
+          applicantsCount: { type: 'integer', minimum: 0, example: 14 },
+          shortlistedCount: { type: 'integer', minimum: 0, example: 4 },
+          viewsCount: { type: 'integer', minimum: 0, example: 128 },
+          closesOn: { type: 'string', nullable: true, example: '2026-12-31' },
+          createdAt: { type: 'string', format: 'date-time' },
+          updatedAt: { type: 'string', format: 'date-time' },
+        },
+      },
+      Application: {
+        type: 'object',
+        required: ['id', 'jobId', 'studentId', 'status'],
+        properties: {
+          id: { type: 'string', example: 'app-1710000000000' },
+          jobId: { type: 'string', example: 'job-1' },
+          studentId: { type: 'string', example: 'usr-student-1' },
+          recruiterId: { type: 'string', nullable: true, example: 'rec-1' },
+          status: {
+            type: 'string',
+            enum: ['applied', 'in_review', 'shortlisted', 'interview', 'offered', 'rejected', 'withdrawn'],
+            example: 'in_review',
+          },
+          resumeName: { type: 'string', example: 'Aarav_Resume.pdf' },
+          coverLetter: { type: 'string', nullable: true, maxLength: 3000 },
+          portfolioUrl: { type: 'string', format: 'uri', nullable: true },
+          phone: { type: 'string', nullable: true, maxLength: 20 },
+          matchScore: { type: 'number', minimum: 0, maximum: 100, example: 82 },
+          timeline: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                status: { type: 'string' },
+                label: { type: 'string' },
+                date: { type: 'string' },
+                note: { type: 'string', nullable: true },
+              },
+            },
+          },
+          interview: {
+            type: 'object',
+            nullable: true,
+            properties: {
+              date: { type: 'string', example: '2026-12-30' },
+              time: { type: 'string', example: '15:00' },
+              mode: { type: 'string', example: 'Video Call' },
+              meetingUrl: { type: 'string', nullable: true },
+              instructions: { type: 'string', nullable: true },
+            },
+          },
+          notes: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                id: { type: 'string' },
+                author: { type: 'string' },
+                text: { type: 'string' },
+                createdAt: { type: 'string', format: 'date-time' },
+              },
+            },
+          },
+          appliedAt: { type: 'string', format: 'date-time' },
+          createdAt: { type: 'string', format: 'date-time' },
+          updatedAt: { type: 'string', format: 'date-time' },
+        },
+      },
+      ResumeMetadata: {
+        type: 'object',
+        description: 'Stored private resume metadata. Binary downloads require GET /api/student/resumes/{id}/access.',
+        required: ['id', 'name'],
+        properties: {
+          id: { type: 'string', example: 'res-1710000000000' },
+          name: { type: 'string', example: 'Aarav_Sharma_Resume.pdf' },
+          size: { type: 'string', example: '248 KB' },
+          publicId: { type: 'string', nullable: true, example: 'skillbridge/resumes/usr_1/res_1' },
+          uploadedAt: { type: 'string', example: '2026-12-29T10:00:00.000Z' },
+          isDefault: { type: 'boolean', example: true },
+        },
+      },
+      StudentProfile: {
+        type: 'object',
+        required: ['userId'],
+        properties: {
+          userId: { type: 'string', example: 'usr-student-1' },
+          fullName: { type: 'string', example: 'Aarav Sharma' },
+          email: { type: 'string', format: 'email' },
+          phone: { type: 'string', nullable: true },
+          location: { type: 'string', nullable: true, example: 'Bengaluru, India' },
+          college: { type: 'string', nullable: true },
+          degree: { type: 'string', nullable: true },
+          classOf: { type: 'string', nullable: true },
+          headline: { type: 'string', nullable: true, maxLength: 200 },
+          about: { type: 'string', nullable: true, maxLength: 4000 },
+          portfolioUrl: { type: 'string', nullable: true },
+          linkedinUrl: { type: 'string', nullable: true },
+          githubUrl: { type: 'string', nullable: true },
+          openToWork: { type: 'boolean', example: true },
+          skills: { type: 'array', items: { type: 'string' } },
+          education: { type: 'array', items: { type: 'object', additionalProperties: true } },
+          experience: { type: 'array', items: { type: 'object', additionalProperties: true } },
+          projects: { type: 'array', items: { type: 'object', additionalProperties: true } },
+          resumes: { type: 'array', items: { $ref: '#/components/schemas/ResumeMetadata' } },
+          savedJobs: { type: 'array', items: { type: 'string' } },
+          profileStrength: { type: 'integer', minimum: 0, maximum: 100, example: 85 },
+        },
+      },
+      RecruiterProfile: {
+        type: 'object',
+        required: ['userId', 'companyName'],
+        properties: {
+          userId: { type: 'string', example: 'rec-1' },
+          companyName: { type: 'string', example: 'Linear' },
+          headline: { type: 'string', nullable: true },
+          location: { type: 'string', nullable: true },
+          website: { type: 'string', nullable: true },
+          headquarters: { type: 'string', nullable: true },
+          companySize: { type: 'string', nullable: true },
+          description: { type: 'string', nullable: true },
+          industry: { type: 'string', example: 'Technology' },
+          leadRecruiter: { type: 'string', nullable: true },
+          workEmail: { type: 'string', format: 'email', nullable: true },
+          isVerified: { type: 'boolean', example: true },
+        },
+      },
+      Notification: {
+        type: 'object',
+        required: ['id', 'userId', 'type', 'title', 'message', 'read'],
+        properties: {
+          id: { type: 'string', example: 'notif-1710000000000' },
+          userId: { type: 'string', example: 'usr-student-1' },
+          type: { type: 'string', example: 'status_change' },
+          title: { type: 'string', example: 'Application Shortlisted' },
+          message: { type: 'string', example: 'Your application for Frontend Developer has been shortlisted.' },
+          link: { type: 'string', example: '/student/applications' },
+          read: { type: 'boolean', example: false },
+          metadata: { type: 'object', additionalProperties: true },
+          createdAt: { type: 'string', format: 'date-time' },
+        },
+      },
+      AuditLog: {
+        type: 'object',
+        required: ['id', 'actorId', 'action', 'timestamp'],
+        properties: {
+          id: { type: 'string', example: 'audit-1710000000000' },
+          actorId: { type: 'string', example: 'admin-1' },
+          actorRole: { type: 'string', enum: ['student', 'recruiter', 'admin', 'system'] },
+          action: { type: 'string', example: 'USER_SUSPENDED' },
+          targetType: { type: 'string', example: 'user' },
+          targetId: { type: 'string', example: 'usr-42' },
+          details: { type: 'object', additionalProperties: true },
+          timestamp: { type: 'string', format: 'date-time' },
+        },
+      },
+
+      // --- Request Body Schemas ---
+      RegisterRequest: {
+        type: 'object',
+        required: ['fullName', 'email', 'password', 'confirmPassword', 'role', 'terms'],
+        properties: {
+          fullName: { type: 'string', minLength: 2, maxLength: 80, example: 'Aarav Sharma' },
+          email: { type: 'string', format: 'email', example: 'aarav@university.edu' },
+          password: { type: 'string', format: 'password', minLength: 6, maxLength: 100 },
+          confirmPassword: { type: 'string', format: 'password', minLength: 6, maxLength: 100 },
+          role: { type: 'string', enum: ['student', 'recruiter'], example: 'student' },
+          companyName: {
+            type: 'string',
+            description: 'Required when role is recruiter.',
+            example: 'Acme Cloud',
+          },
+          terms: { type: 'boolean', enum: [true], example: true },
+        },
+      },
+      LoginRequest: {
+        type: 'object',
+        required: ['email', 'password'],
+        properties: {
+          email: { type: 'string', format: 'email', example: 'aarav@university.edu' },
+          password: { type: 'string', format: 'password', minLength: 1 },
+          role: { type: 'string', enum: ['student', 'recruiter', 'admin'], nullable: true },
+        },
+      },
+      ForgotPasswordRequest: {
+        type: 'object',
+        required: ['email'],
+        properties: {
+          email: { type: 'string', format: 'email', example: 'aarav@university.edu' },
+        },
+      },
+      ResetPasswordRequest: {
+        type: 'object',
+        required: ['token', 'password'],
+        properties: {
+          token: { type: 'string', minLength: 10, description: 'Single-use reset token from recovery email.' },
+          password: { type: 'string', format: 'password', minLength: 8, maxLength: 100 },
+          confirmPassword: { type: 'string', format: 'password', minLength: 8, maxLength: 100 },
+        },
+      },
+      VerifyEmailRequest: {
+        type: 'object',
+        required: ['token'],
+        properties: {
+          token: { type: 'string', minLength: 10, description: 'Single-use email verification token.' },
+        },
+      },
+      DeleteAccountRequest: {
+        type: 'object',
+        required: ['password', 'confirmation'],
+        properties: {
+          password: { type: 'string', format: 'password', minLength: 1 },
+          confirmation: { type: 'string', enum: ['DELETE'], example: 'DELETE' },
+        },
+      },
+      UpdateStudentProfileRequest: {
+        type: 'object',
+        properties: {
+          fullName: { type: 'string', minLength: 2, maxLength: 80 },
+          headline: { type: 'string', maxLength: 200, nullable: true },
+          location: { type: 'string', maxLength: 100, nullable: true },
+          phone: { type: 'string', maxLength: 30, nullable: true },
+          email: { type: 'string', format: 'email' },
+          about: { type: 'string', maxLength: 4000, nullable: true },
+          skills: { type: 'array', items: { type: 'string' } },
+          education: { type: 'array', items: { type: 'object', additionalProperties: true } },
+          experience: { type: 'array', items: { type: 'object', additionalProperties: true } },
+          projects: { type: 'array', items: { type: 'object', additionalProperties: true } },
+          github: { type: 'string', nullable: true },
+          linkedin: { type: 'string', nullable: true },
+          portfolio: { type: 'string', nullable: true },
+        },
+      },
+      CreateJobRequest: {
+        type: 'object',
+        required: ['title', 'description'],
+        properties: {
+          title: { type: 'string', minLength: 3, maxLength: 120, example: 'Backend Node.js Engineer' },
+          description: { type: 'string', minLength: 10, maxLength: 5000 },
+          type: { type: 'string', example: 'Full-time' },
+          location: { type: 'string', example: 'Bengaluru' },
+          arrangement: { type: 'string', example: 'Remote' },
+          experience: { type: 'string', example: '1-3 years' },
+          stipend: { type: 'string', example: '₹14–18 LPA' },
+          minSalary: { type: 'number', minimum: 0, example: 1400000 },
+          maxSalary: { type: 'number', minimum: 0, example: 1800000 },
+          responsibilities: { type: 'array', items: { type: 'string' } },
+          requirements: { type: 'array', items: { type: 'string' } },
+          skills: { type: 'array', items: { type: 'string' }, example: ['Node.js', 'MongoDB', 'Express'] },
+          status: { type: 'string', enum: ['Active', 'Draft', 'Closed', 'Under Review'] },
+          closesOn: { type: 'string', example: '2026-12-31' },
+        },
+      },
+      UpdateJobRequest: {
+        type: 'object',
+        description: 'Partial update payload for an existing recruiter job posting.',
+        properties: {
+          title: { type: 'string', minLength: 3, maxLength: 120 },
+          description: { type: 'string', minLength: 10, maxLength: 5000 },
+          type: { type: 'string' },
+          location: { type: 'string' },
+          arrangement: { type: 'string' },
+          experience: { type: 'string' },
+          stipend: { type: 'string' },
+          minSalary: { type: 'number', minimum: 0 },
+          maxSalary: { type: 'number', minimum: 0 },
+          responsibilities: { type: 'array', items: { type: 'string' } },
+          requirements: { type: 'array', items: { type: 'string' } },
+          skills: { type: 'array', items: { type: 'string' } },
+          status: { type: 'string', enum: ['Active', 'Draft', 'Closed', 'Under Review'] },
+          closesOn: { type: 'string' },
+        },
+      },
+      ApplyJobRequest: {
+        type: 'object',
+        required: ['resumeName'],
+        properties: {
+          resumeName: { type: 'string', minLength: 1, example: 'Aarav_Resume.pdf' },
+          coverLetter: { type: 'string', maxLength: 3000, nullable: true },
+          portfolioUrl: { type: 'string', format: 'uri', nullable: true },
+          phone: { type: 'string', maxLength: 20, nullable: true },
+        },
+      },
+      WithdrawApplicationRequest: {
+        type: 'object',
+        properties: {
+          reason: { type: 'string', maxLength: 500, nullable: true, example: 'Accepted another offer' },
+        },
+      },
+      UpdateCandidateStageRequest: {
+        type: 'object',
+        required: ['stage'],
+        properties: {
+          stage: {
+            type: 'string',
+            minLength: 1,
+            description: 'Target pipeline stage (normalized to canonical application status).',
+            example: 'shortlisted',
+          },
+          note: { type: 'string', maxLength: 2000, nullable: true },
+        },
+      },
+      ScheduleInterviewRequest: {
+        type: 'object',
+        required: ['interviewDate', 'interviewTime'],
+        properties: {
+          interviewDate: { type: 'string', minLength: 1, example: '2026-12-30' },
+          interviewTime: { type: 'string', minLength: 1, example: '15:00' },
+          interviewMode: { type: 'string', example: 'Video Call' },
+          meetingUrl: { type: 'string', nullable: true, example: 'https://meet.google.com/abc-defg-hij' },
+          instructions: { type: 'string', maxLength: 2000, nullable: true },
+        },
+      },
+      AddCandidateNoteRequest: {
+        type: 'object',
+        description: 'At least one of `text` or `note` must be non-blank.',
+        properties: {
+          text: { type: 'string', example: 'Strong React fundamentals and system design clarity.' },
+          note: { type: 'string' },
+        },
+      },
+      SuspendUserRequest: {
+        type: 'object',
+        required: ['reason'],
+        properties: {
+          reason: { type: 'string', minLength: 3, example: 'Violation of platform spam policy' },
+        },
+      },
+      RemoveJobRequest: {
+        type: 'object',
+        properties: {
+          reason: { type: 'string', example: 'Duplicate or fraudulent listing' },
+        },
+      },
+      UpdateRecruiterProfileRequest: {
+        type: 'object',
+        properties: {
+          companyName: { type: 'string' },
+          headline: { type: 'string' },
+          location: { type: 'string' },
+          website: { type: 'string' },
+          headquarters: { type: 'string' },
+          companySize: { type: 'string' },
+          description: { type: 'string' },
+          industry: { type: 'string' },
+          leadRecruiter: { type: 'string' },
+          workEmail: { type: 'string', format: 'email' },
+        },
+      },
+      UpdateAdminSettingsRequest: {
+        type: 'object',
+        additionalProperties: true,
+        description: 'Platform configuration fields managed by administrators.',
+      },
+    },
+    responses: {
+      BadRequest: {
+        description: 'Bad Request — invalid request body, query parameters, or file format. Fix input before retrying.',
+        content: {
+          'application/json': {
+            schema: { $ref: '#/components/schemas/ErrorResponse' },
+            example: {
+              success: false,
+              code: 'VALIDATION_ERROR',
+              message: 'Please enter a valid email address',
+              errors: [{ field: 'email', message: 'Please enter a valid email address' }],
+            },
+          },
+        },
+      },
+      Unauthorized: {
+        description: 'Unauthorized — missing, expired, invalid, or revoked authentication token. Re-authenticate or refresh token before retrying.',
+        content: {
+          'application/json': {
+            schema: { $ref: '#/components/schemas/ErrorResponse' },
+            example: {
+              success: false,
+              code: 'UNAUTHORIZED',
+              message: 'Authentication required. Please log in.',
+            },
+          },
+        },
+      },
+      Forbidden: {
+        description: 'Forbidden — insufficient role permissions, ownership violation, suspended account, or missing/invalid CSRF token.',
+        content: {
+          'application/json': {
+            schema: { $ref: '#/components/schemas/ErrorResponse' },
+            example: {
+              success: false,
+              code: 'FORBIDDEN',
+              message: 'You do not have permission to perform this action.',
+            },
+          },
+        },
+      },
+      NotFound: {
+        description: 'Not Found — requested resource or endpoint does not exist.',
+        content: {
+          'application/json': {
+            schema: { $ref: '#/components/schemas/ErrorResponse' },
+            example: {
+              success: false,
+              code: 'NOT_FOUND',
+              message: 'Requested resource was not found.',
+            },
+          },
+        },
+      },
+      Conflict: {
+        description: 'Conflict — duplicate resource (e.g., email already registered or duplicate job application). Do not retry with identical state.',
+        content: {
+          'application/json': {
+            schema: { $ref: '#/components/schemas/ErrorResponse' },
+            example: {
+              success: false,
+              code: 'CONFLICT',
+              message: 'A conflicting resource already exists.',
+            },
+          },
+        },
+      },
+      TooManyRequests: {
+        description: 'Too Many Requests — rate limit exceeded. Wait for RateLimit-Reset before retrying.',
+        content: {
+          'application/json': {
+            schema: { $ref: '#/components/schemas/ErrorResponse' },
+            example: {
+              success: false,
+              code: 'RATE_LIMIT_EXCEEDED',
+              message: 'Too many requests. Please try again later.',
+            },
+          },
+        },
+      },
+      InternalServerError: {
+        description: 'Internal Server Error — unexpected server failure (no stack traces or secrets exposed in production).',
+        content: {
+          'application/json': {
+            schema: { $ref: '#/components/schemas/ErrorResponse' },
+            example: {
+              success: false,
+              code: 'INTERNAL_SERVER_ERROR',
+              message: 'Internal Server Error. Please contact support.',
+            },
+          },
+        },
+      },
+    },
+  },
+}
+
+const swaggerOptions = {
+  definition: swaggerDefinition,
+  apis: [
+    path.resolve(__dirname, '..', 'app.js').replace(/\\/g, '/'),
+    path.resolve(__dirname, '..', 'routes', '*.routes.js').replace(/\\/g, '/'),
+  ],
+}
+
+export function buildOpenApiSpec() {
+  return swaggerJsdoc(swaggerOptions)
+}
+
+export const swaggerUiOptions = {
+  explorer: true,
+  customSiteTitle: 'SkillBridge API Documentation (OpenAPI 3.1)',
+  swaggerOptions: {
+    persistAuthorization: true,
+    displayRequestDuration: true,
+    docExpansion: 'list',
+    filter: true,
+  },
+}

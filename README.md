@@ -147,6 +147,29 @@ SkillBridge includes a production-ready `render.yaml` blueprint that builds the 
 
 ---
 
+## API Documentation (OpenAPI 3.1 & Swagger UI)
+
+SkillBridge provides an interactive OpenAPI 3.1 documentation interface covering 100% of active backend `/api/*` endpoints, request/response schemas, RBAC roles, cookie/CSRF behavior, and standardized error envelopes.
+
+- **Interactive Swagger UI:** `GET /api/docs` (local default: `http://localhost:5000/api/docs`)
+- **Raw OpenAPI 3.1 JSON Spec:** `GET /api/docs.json` (local default: `http://localhost:5000/api/docs.json`)
+
+### Enabling & Accessing Documentation
+1. Start the backend locally (`cd server && npm run dev`). Documentation is enabled by default in `development` and `test` environments.
+2. In `production`, documentation is **disabled by default** to avoid exposing internal schemas unintentionally. To enable it in a staging or public showcase environment, set `ENABLE_API_DOCS=true` in your Render Web Service environment variables.
+3. Validate the generated OpenAPI 3.1 specification and 100% route coverage locally at any time:
+   ```bash
+   npm --prefix server run docs:validate
+   ```
+
+### Authenticating & Using "Try it out" in Swagger UI
+1. Open `/api/docs` in your browser.
+2. Use `POST /api/auth/login` or `POST /api/auth/register` via **Try it out** to obtain a short-lived `token` (JWT access token).
+3. Click the **Authorize** button at the top right of Swagger UI, enter your JWT token under **`bearerAuth`**, and click **Authorize**.
+4. Expand any protected endpoint (e.g., `GET /api/auth/me`, `GET /api/student/profile`, `GET /api/recruiter/jobs`), inspect the request/response schemas, and click **Try it out -> Execute**.
+
+---
+
 ## Testing & Quality Assurance
 
 ### Frontend Verification

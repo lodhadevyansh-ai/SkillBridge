@@ -393,6 +393,16 @@ export function PublicLayout() {
                   </a>
                 </li>
                 <li>
+                  <a
+                    href={`${(import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')}/docs`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:text-indigo-600 dark:hover:text-indigo-400"
+                  >
+                    API Documentation
+                  </a>
+                </li>
+                <li>
                   <a href="#terms" className="hover:text-indigo-600 dark:hover:text-indigo-400">
                     Terms of Service
                   </a>
