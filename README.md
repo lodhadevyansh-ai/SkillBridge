@@ -215,19 +215,28 @@ npm run test:all
 - **Coverage Reports:** Generated in `coverage/` (frontend) and `server/coverage/` (backend) in text, HTML (`index.html`), and `lcov.info` formats.
 - **CI Pipeline (`.github/workflows/ci.yml`):** Automatically runs `npm run lint`, `npm run test:coverage`, `npm run build`, `npm --prefix server run docs:validate`, and `npm --prefix server run test:coverage`, uploading both coverage reports as GitHub Actions artifacts.
 
-### Health Check Endpoint
-Once deployed, verify your service status:
+### Health, Readiness & Post-Deployment Smoke Testing
+SkillBridge exposes two public probe endpoints for Render and deployment verification:
+
+- **Liveness (`GET /api/health`)**: Verifies process liveness and executes a live MongoDB ping (`databaseLatencyMs`). Returns HTTP `200` when healthy and HTTP `503` when the required database is unreachable. Configured as `healthCheckPath: /api/health` in `render.yaml`.
+- **Readiness (`GET /api/health/ready`)**: Deep readiness check verifying MongoDB `db.admin().ping()` latency, Node.js heap memory headroom (`HEALTH_MAX_HEAP_MB`, default `512` MB), and presence of the compiled frontend bundle (`dist/index.html`). Returns HTTP `200` (`status: "ready"`) or HTTP `503` (`status: "not_ready"`).
+
+#### Strict Production Startup Validation
+Before binding to `0.0.0.0:$PORT`, `server/src/config/env.js` validates all environment variables via **Zod**:
+- **Required in production:** `MONGODB_URI` (`mongodb://` or `mongodb+srv://`), `JWT_SECRET` (minimum 32 characters).
+- **Optional integrations:** `RESEND_API_KEY` + `EMAIL_FROM`, `CLOUDINARY_CLOUD_NAME` + `CLOUDINARY_API_KEY` + `CLOUDINARY_API_SECRET` (all-or-nothing), `FRONTEND_URL` / `CLIENT_URL` / `API_DOCS_SERVER_URL` (validated HTTP/HTTPS URLs), `ENABLE_API_DOCS` (`false` by default in production).
+- Invalid production configuration fails fast with actionable variable diagnostics and **never** prints secret values.
+
+#### Local Production Build & Smoke Test
 ```bash
-curl -i https://<your-render-url>.onrender.com/api/health
+# 1. Build production frontend bundle into dist/
+npm run build
+
+# 2. Start unified single-service server
+cd server && npm start
+
+# 3. Run automated 6-point smoke test against local or deployed Render URL
+node scripts/smoke-test.mjs http://localhost:5000
+# Or: npm run smoke:test -- https://your-skillbridge-app.onrender.com
 ```
-Expected response:
-```json
-{
-  "success": true,
-  "status": "healthy",
-  "database": "connected",
-  "service": "SkillBridge Unified Single-Service Server",
-  "environment": "production",
-  "timestamp": "..."
-}
-```
+The smoke test verifies `GET /`, `GET /login` (SPA fallback), `GET /api/health`, `GET /api/health/ready`, `GET /api/unknown` (JSON 404, no HTML fallback), and Helmet security headers, exiting with non-zero status on any failure.

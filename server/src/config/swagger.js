@@ -167,7 +167,46 @@ export const swaggerDefinition = {
           success: { type: 'boolean', example: true },
           status: { type: 'string', enum: ['healthy', 'unhealthy'], example: 'healthy' },
           database: { type: 'string', example: 'connected' },
+          databaseLatencyMs: { type: 'number', nullable: true, example: 4 },
+          uptimeSeconds: { type: 'integer', minimum: 0, example: 120 },
           service: { type: 'string', example: 'SkillBridge Unified Single-Service Server' },
+          environment: { type: 'string', example: 'production' },
+          timestamp: { type: 'string', format: 'date-time' },
+        },
+      },
+      ReadinessResponse: {
+        type: 'object',
+        required: ['success', 'status', 'checks', 'environment', 'timestamp'],
+        properties: {
+          success: { type: 'boolean', example: true },
+          status: { type: 'string', enum: ['ready', 'not_ready'], example: 'ready' },
+          checks: {
+            type: 'object',
+            required: ['database', 'memory', 'frontendBundle'],
+            properties: {
+              database: {
+                type: 'object',
+                properties: {
+                  status: { type: 'string', enum: ['ok', 'error'] },
+                  latencyMs: { type: 'number', nullable: true, example: 6 },
+                },
+              },
+              memory: {
+                type: 'object',
+                properties: {
+                  status: { type: 'string', enum: ['ok', 'error'] },
+                  heapUsedMb: { type: 'number', example: 64.2 },
+                  maxHeapMb: { type: 'number', example: 512 },
+                },
+              },
+              frontendBundle: {
+                type: 'object',
+                properties: {
+                  status: { type: 'string', enum: ['ok', 'error'] },
+                },
+              },
+            },
+          },
           environment: { type: 'string', example: 'production' },
           timestamp: { type: 'string', format: 'date-time' },
         },

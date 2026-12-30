@@ -13,6 +13,7 @@
     "test:backend": "npm --prefix server test",
     "test:backend:coverage": "npm --prefix server run test:coverage",
     "test:all": "npm test && npm --prefix server test",
+    "smoke:test": "node scripts/smoke-test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

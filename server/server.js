@@ -1,25 +1,31 @@
 import 'dotenv/config'
+import { validateEnv } from './src/config/env.js'
+import { logger } from './src/utils/logger.js'
 import app from './src/app.js'
 import { connectDatabase, isDatabaseConnected } from './src/config/database.js'
 import { seedMongoIfEmpty } from './src/db/seedMongo.js'
 
-const PORT = parseInt(process.env.PORT || '5000', 10)
-const isProduction = process.env.NODE_ENV === 'production'
-
 async function bootstrap() {
   try {
-    console.log('🔄 [Bootstrap] Initializing SkillBridge API...')
+    // 0. Fail-fast environment validation before initializing database or HTTP listener
+    const validatedConfig = validateEnv(process.env)
+    const PORT = validatedConfig.PORT
+    const isProduction = validatedConfig.NODE_ENV === 'production'
+
+    logger.info('Initializing SkillBridge server', {
+      environment: validatedConfig.NODE_ENV,
+      port: PORT,
+    })
 
     // 1. Mandatory MongoDB connection in production; conditional in development/test
-    if (isProduction || process.env.MONGODB_URI) {
-      console.log('🔄 [Bootstrap] Establishing MongoDB connection...')
+    if (isProduction || validatedConfig.MONGODB_URI) {
+      logger.info('Establishing MongoDB connection')
       const conn = await connectDatabase()
       if (conn) {
-        // Run idempotent initial setup if collections are empty (only creates initial admin if explicitly configured)
         await seedMongoIfEmpty()
       }
     } else {
-      console.log('ℹ️ [Bootstrap] Running in non-production mode without MONGODB_URI (local store fallback).')
+      logger.info('Running in non-production mode without MONGODB_URI (local store fallback)')
     }
 
     if (isProduction && !isDatabaseConnected()) {
@@ -28,31 +34,31 @@ async function bootstrap() {
 
     // 2. Start HTTP server binding to 0.0.0.0 for Render compatibility
     const server = app.listen(PORT, '0.0.0.0', () => {
-      console.log('==============================================')
-      console.log('🚀 SkillBridge Full-Stack API Server Started')
-      console.log(`🌐 Host: 0.0.0.0 | Port: ${PORT}`)
-      console.log(`📡 Environment: ${process.env.NODE_ENV || 'development'}`)
-      console.log('🩺 Health Check: /api/health')
-      console.log('🔐 Authentication: /api/auth/')
-      console.log('==============================================')
+      logger.info('SkillBridge Full-Stack API Server Started', {
+        host: '0.0.0.0',
+        port: PORT,
+        environment: validatedConfig.NODE_ENV,
+        liveness: '/api/health',
+        readiness: '/api/health/ready',
+      })
     })
 
     server.on('error', (error) => {
-      console.error('❌ Server startup error:', error)
+      logger.error('Server startup error', error)
       process.exit(1)
     })
 
     // Graceful shutdown handling
     const gracefulShutdown = (signal) => {
-      console.log(`\n🛑 Received ${signal}. Shutting down gracefully...`)
+      logger.warn(`Received ${signal}; shutting down gracefully`)
       server.close(async () => {
         try {
           const { disconnectDatabase } = await import('./src/config/database.js')
           await disconnectDatabase()
-        } catch (e) {
+        } catch {
           // ignore
         }
-        console.log('✅ Server terminated cleanly.')
+        logger.info('Server terminated cleanly')
         process.exit(0)
       })
     }
@@ -62,7 +68,7 @@ async function bootstrap() {
 
     return server
   } catch (error) {
-    console.error('❌ Fatal error during server bootstrap:', error.message)
+    logger.error('Fatal error during server bootstrap', { message: error.message })
     process.exit(1)
   }
 }

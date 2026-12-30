@@ -91,6 +91,36 @@ export function isDatabaseConnected() {
 }
 
 /**
+ * Execute a real MongoDB admin ping and measure round-trip latency in milliseconds.
+ * Never throws or exposes connection strings/credentials.
+ */
+export async function pingDatabase() {
+  const start = Date.now()
+  if (!isDatabaseConnected() || !mongoose.connection.db) {
+    return {
+      ok: false,
+      latencyMs: Date.now() - start,
+      state: getConnectionState(),
+    }
+  }
+
+  try {
+    await mongoose.connection.db.admin().ping()
+    return {
+      ok: true,
+      latencyMs: Date.now() - start,
+      state: 'connected',
+    }
+  } catch {
+    return {
+      ok: false,
+      latencyMs: Date.now() - start,
+      state: 'ping_failed',
+    }
+  }
+}
+
+/**
  * Enforces that MongoDB is connected in production before executing any store operation.
  * Throws a 503 operational AppError instead of silently falling back to in-memory/JSON data.
  */

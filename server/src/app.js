@@ -9,7 +9,8 @@ import helmet from 'helmet'
 import rateLimit from 'express-rate-limit'
 import cookieParser from 'cookie-parser'
 import swaggerUi from 'swagger-ui-express'
-import { isDatabaseConnected, getConnectionState } from './config/database.js'
+import { isDatabaseConnected, getConnectionState, pingDatabase } from './config/database.js'
+import { logger } from './utils/logger.js'
 import { buildOpenApiSpec, isApiDocsEnabled, swaggerUiOptions } from './config/swagger.js'
 import { ensureCsrfCookie, verifyCsrf } from './middleware/csrf.middleware.js'
 
@@ -206,46 +207,166 @@ app.use('/api/auth/register', authLimiter)
  *   get:
  *     operationId: getServiceHealth
  *     tags: [Health]
- *     summary: Check backend liveness and MongoDB connectivity
- *     description: Returns service health status and MongoDB connection state. In production, returns HTTP 503 if MongoDB Atlas is disconnected.
+ *     summary: Check backend liveness and MongoDB ping
+ *     description: Returns liveness status, uptime, environment, and live MongoDB ping latency. Returns HTTP 503 if the required MongoDB dependency is unavailable.
  *     x-required-role: public
  *     security: []
  *     responses:
  *       '200':
- *         description: Service is healthy.
+ *         description: Service is alive and healthy.
  *         content:
  *           application/json:
  *             schema:
  *               $ref: '#/components/schemas/HealthResponse'
  *       '503':
- *         description: Service is unhealthy (MongoDB disconnected in production).
+ *         description: Service is unhealthy (required database unavailable).
  *         content:
  *           application/json:
  *             schema:
  *               $ref: '#/components/schemas/HealthResponse'
  */
-app.get('/api/health', (req, res) => {
-  const isConnected = isDatabaseConnected()
-  const dbState = getConnectionState()
+app.get('/api/health', async (req, res) => {
   const isProduction = process.env.NODE_ENV === 'production'
+  const dbRequired = isProduction || Boolean(process.env.MONGODB_URI)
+  const dbConnected = isDatabaseConnected()
 
-  // In production, MongoDB Atlas must be healthy. If disconnected, signal failure to Render health check
-  if (isProduction && !isConnected) {
-    return res.status(503).json({
-      success: false,
-      status: 'unhealthy',
-      database: dbState,
+  if (dbConnected) {
+    const ping = await pingDatabase()
+    if (!ping.ok) {
+      logger.warn('Liveness database ping failed', { state: ping.state, latencyMs: ping.latencyMs })
+      return res.status(503).json({
+        success: false,
+        status: 'unhealthy',
+        database: ping.state,
+        databaseLatencyMs: ping.latencyMs,
+        uptimeSeconds: Math.floor(process.uptime()),
+        service: 'SkillBridge Unified Single-Service Server',
+        environment: process.env.NODE_ENV || 'development',
+        timestamp: new Date().toISOString(),
+      })
+    }
+
+    return res.status(200).json({
+      success: true,
+      status: 'healthy',
+      database: 'connected',
+      databaseLatencyMs: ping.latencyMs,
+      uptimeSeconds: Math.floor(process.uptime()),
       service: 'SkillBridge Unified Single-Service Server',
-      environment: process.env.NODE_ENV,
+      environment: process.env.NODE_ENV || 'development',
       timestamp: new Date().toISOString(),
     })
   }
 
-  res.status(200).json({
+  if (dbRequired) {
+    const dbState = getConnectionState()
+    logger.warn('Liveness check failed: database disconnected', { state: dbState })
+    return res.status(503).json({
+      success: false,
+      status: 'unhealthy',
+      database: dbState,
+      databaseLatencyMs: null,
+      uptimeSeconds: Math.floor(process.uptime()),
+      service: 'SkillBridge Unified Single-Service Server',
+      environment: process.env.NODE_ENV || 'development',
+      timestamp: new Date().toISOString(),
+    })
+  }
+
+  return res.status(200).json({
     success: true,
     status: 'healthy',
-    database: isConnected ? 'connected' : (isProduction ? 'unhealthy' : 'local_store_dev'),
+    database: 'local_store_dev',
+    databaseLatencyMs: 0,
+    uptimeSeconds: Math.floor(process.uptime()),
     service: 'SkillBridge Unified Single-Service Server',
+    environment: process.env.NODE_ENV || 'development',
+    timestamp: new Date().toISOString(),
+  })
+})
+
+/**
+ * @openapi
+ * /api/health/ready:
+ *   get:
+ *     operationId: getServiceReadiness
+ *     tags: [Health]
+ *     summary: Deep readiness probe for production traffic
+ *     description: Verifies live MongoDB admin ping latency, Node.js heap memory headroom, and presence of the compiled frontend bundle (`dist/index.html`). Returns HTTP 200 when ready and HTTP 503 when any required dependency check fails.
+ *     x-required-role: public
+ *     security: []
+ *     responses:
+ *       '200':
+ *         description: Application is ready to serve traffic.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ReadinessResponse'
+ *       '503':
+ *         description: Application is not ready to serve traffic.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ReadinessResponse'
+ */
+app.get('/api/health/ready', async (req, res) => {
+  const isProduction = process.env.NODE_ENV === 'production'
+  const dbRequired = isProduction || Boolean(process.env.MONGODB_URI)
+  const dbConnected = isDatabaseConnected()
+
+  // 1. Database readiness check
+  let databaseCheck
+  if (dbConnected) {
+    const ping = await pingDatabase()
+    databaseCheck = ping.ok
+      ? { status: 'ok', latencyMs: ping.latencyMs }
+      : { status: 'error', latencyMs: ping.latencyMs, reason: ping.state }
+  } else if (dbRequired) {
+    databaseCheck = { status: 'error', latencyMs: null, reason: getConnectionState() }
+  } else {
+    databaseCheck = { status: 'ok', latencyMs: 0, mode: 'local_store_dev' }
+  }
+
+  // 2. Memory headroom check
+  const maxHeapMb = Number(process.env.HEALTH_MAX_HEAP_MB || 512)
+  const heapUsedMb = Math.round((process.memoryUsage().heapUsed / (1024 * 1024)) * 100) / 100
+  const memoryOk = Number.isFinite(maxHeapMb) && maxHeapMb > 0 && heapUsedMb <= maxHeapMb
+  const memoryCheck = {
+    status: memoryOk ? 'ok' : 'error',
+    heapUsedMb,
+    maxHeapMb,
+  }
+
+  // 3. Production frontend bundle check (reliable __dirname resolution, overridable in tests)
+  const distIndexHtml = process.env.CLIENT_DIST_PATH
+    ? path.join(process.env.CLIENT_DIST_PATH, 'index.html')
+    : CLIENT_INDEX_HTML
+  const bundleExists = fs.existsSync(distIndexHtml)
+  const frontendBundleCheck = {
+    status: bundleExists ? 'ok' : 'error',
+  }
+
+  const allReady =
+    databaseCheck.status === 'ok' &&
+    memoryCheck.status === 'ok' &&
+    frontendBundleCheck.status === 'ok'
+
+  if (!allReady) {
+    logger.warn('Readiness check failed', {
+      database: databaseCheck.status,
+      memory: memoryCheck.status,
+      frontendBundle: frontendBundleCheck.status,
+    })
+  }
+
+  return res.status(allReady ? 200 : 503).json({
+    success: allReady,
+    status: allReady ? 'ready' : 'not_ready',
+    checks: {
+      database: databaseCheck,
+      memory: memoryCheck,
+      frontendBundle: frontendBundleCheck,
+    },
     environment: process.env.NODE_ENV || 'development',
     timestamp: new Date().toISOString(),
   })
