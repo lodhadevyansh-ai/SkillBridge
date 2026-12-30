@@ -47,6 +47,7 @@ import { profileService } from '../../services/profileService'
 import { authService } from '../../services/authService'
 import { ResumeParseReviewModal } from '../../components/profile/ResumeParseReviewModal'
 import { ProfileCompletenessCard } from '../../components/profile/ProfileCompletenessCard'
+import { SkillAutocompleteInput } from '../../components/ui/SkillAutocompleteInput'
 
 function formatExperienceMonths(totalMonths) {
   const m = Number(totalMonths || 0)
@@ -107,7 +108,6 @@ export function StudentProfile() {
   }))
 
   // Skills input state
-  const [newSkill, setNewSkill] = useState('')
   const [isAddingSkill, setIsAddingSkill] = useState(false)
 
   // Modals state
@@ -203,17 +203,6 @@ export function StudentProfile() {
       return false
     } finally {
       setSaving(false)
-    }
-  }
-
-  // Handle skill addition
-  const handleAddSkill = async (e) => {
-    e.preventDefault()
-    if (newSkill.trim() && !profile.skills.includes(newSkill.trim())) {
-      const updatedSkills = [...profile.skills, newSkill.trim()]
-      setNewSkill('')
-      setIsAddingSkill(false)
-      await handleUpdateProfile({ skills: updatedSkills })
     }
   }
 
@@ -711,27 +700,32 @@ export function StudentProfile() {
             />
 
             {isAddingSkill && (
-              <form onSubmit={handleAddSkill} className="flex gap-2 mb-4">
-                <input
-                  type="text"
-                  value={newSkill}
-                  onChange={(e) => setNewSkill(e.target.value)}
-                  placeholder="e.g. Next.js, Design Systems, TypeScript"
-                  className="flex-1 px-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                  autoFocus
+              <div className="mb-4 space-y-2 p-3 rounded-xl bg-slate-50/70 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Add canonical skills from the SkillBridge taxonomy
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    type="button"
+                    onClick={() => setIsAddingSkill(false)}
+                  >
+                    Done
+                  </Button>
+                </div>
+                <SkillAutocompleteInput
+                  value={profile.skills || []}
+                  onChange={async (nextSkills) => {
+                    if (saving) return
+                    await handleUpdateProfile({ skills: nextSkills })
+                  }}
+                  placeholder="Search skills or aliases (e.g. React, React.js, Next.js, TypeScript)..."
+                  disabled={saving}
+                  showSelectedChips={false}
+                  helperText="Select a canonical suggestion or press Enter to add a custom skill. Existing verified skills and provenance are preserved."
                 />
-                <Button size="sm" type="submit" disabled={saving}>
-                  Save
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  type="button"
-                  onClick={() => setIsAddingSkill(false)}
-                >
-                  Cancel
-                </Button>
-              </form>
+              </div>
             )}
 
             {Array.isArray(profile.normalizedSkills) && profile.normalizedSkills.length > 0 ? (

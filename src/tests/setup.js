@@ -149,6 +149,34 @@ vi.mock('../services/analyticsService', () => ({
   },
 }))
 
+vi.mock('../services/skillService', () => ({
+  skillService: {
+    searchSkills: vi.fn().mockResolvedValue({
+      skills: [
+        {
+          id: 'sk_react',
+          canonicalName: 'React',
+          slug: 'react',
+          category: 'Frontend Development',
+          aliases: ['React.js', 'ReactJS'],
+          parentSkillSlug: 'javascript',
+          matchType: 'exact',
+          isFuzzySuggestion: false,
+        },
+      ],
+      pagination: { page: 1, limit: 10, total: 1, totalPages: 1 },
+    }),
+    getAdminSkills: vi.fn().mockResolvedValue({
+      skills: [],
+      categories: ['Frontend Development', 'Backend Development'],
+      pagination: { page: 1, limit: 15, total: 0, totalPages: 1 },
+    }),
+    createSkill: vi.fn().mockResolvedValue({ id: 'sk_new', canonicalName: 'GraphQL', slug: 'graphql' }),
+    updateSkill: vi.fn().mockResolvedValue({ id: 'sk_react', canonicalName: 'React', slug: 'react' }),
+    mergeSkills: vi.fn().mockResolvedValue({ target: { id: 'sk_react', canonicalName: 'React' }, updatedProfilesCount: 0 }),
+  },
+}))
+
 // Safety net: Mock apiClient HTTP methods to ensure no raw HTTP calls leak through while preserving token storage helpers
 vi.mock('../services/apiClient', async (importOriginal) => {
   const actual = await importOriginal()

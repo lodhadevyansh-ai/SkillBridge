@@ -44,14 +44,14 @@ describe('Phase 2.2 — Candidate Profile Intelligence Suite', () => {
 
       const reactEntries = merged.filter((s) => s.canonicalName === 'React')
       expect(reactEntries.length).toBe(1)
-      expect(reactEntries[0].category).toBe('Frontend')
+      expect(reactEntries[0].category).toBe('Frontend Development')
       // Verified manual skill is NOT downgraded by unverified parsed duplicate
       expect(reactEntries[0].verified).toBe(true)
       expect(reactEntries[0].sources).toEqual(expect.arrayContaining(['manual', 'parsed']))
 
       const nodeEntries = merged.filter((s) => s.canonicalName === 'Node.js')
       expect(nodeEntries.length).toBe(1)
-      expect(nodeEntries[0].category).toBe('Backend')
+      expect(nodeEntries[0].category).toBe('Backend Development')
       expect(nodeEntries[0].verified).toBe(false)
       expect(nodeEntries[0].source).toBe('parsed')
 

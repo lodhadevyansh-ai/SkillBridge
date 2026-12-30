@@ -28,6 +28,24 @@ const DOMAIN_SIGNAL_KEYWORDS = {
 }
 
 const CATEGORY_TO_DOMAIN_WEIGHT = {
+  // Phase 2.3 Canonical Taxonomy Categories
+  'Frontend Development': { 'Frontend Engineering': 2.0 },
+  'Backend Development': { 'Backend Engineering': 2.0 },
+  'Full Stack Development': { 'Frontend Engineering': 1.2, 'Backend Engineering': 1.2 },
+  'Programming Languages': { 'Backend Engineering': 0.7, 'Frontend Engineering': 0.7 },
+  Databases: { 'Backend Engineering': 1.2, 'Data Science': 0.6 },
+  'Cloud Computing': { 'DevOps and Cloud': 2.0 },
+  DevOps: { 'DevOps and Cloud': 2.0 },
+  'Data Science': { 'Data Science': 2.0 },
+  'Machine Learning': { 'Machine Learning': 2.2 },
+  'Artificial Intelligence': { 'Machine Learning': 2.0 },
+  Cybersecurity: { 'DevOps and Cloud': 1.2, 'Backend Engineering': 0.8 },
+  'Mobile Development': { 'Frontend Engineering': 1.6 },
+  'UI/UX Design': { 'UI/UX Design': 2.2 },
+  'Product Management': { 'Product Management': 2.0 },
+  'Business and Analytics': { 'Data Science': 1.2, 'Product Management': 1.0 },
+  'Testing and QA': { 'Frontend Engineering': 0.6, 'Backend Engineering': 0.6 },
+  // Legacy Phase 2.2 Categories (preserved for historical records)
   Frontend: { 'Frontend Engineering': 2.0 },
   Backend: { 'Backend Engineering': 2.0 },
   Database: { 'Backend Engineering': 1.2, 'Data Science': 0.6 },
@@ -100,7 +118,7 @@ export function inferPrimaryDomain({
   // 3. Full Stack synthesis: strong evidence in BOTH Frontend and Backend
   const fe = scores['Frontend Engineering']
   const be = scores['Backend Engineering']
-  if (fe >= 3.0 && be >= 3.0 && Math.abs(fe - be) <= Math.max(fe, be) * 0.45) {
+  if (fe >= 2.5 && be >= 2.5 && Math.abs(fe - be) <= Math.max(fe, be) * 0.5) {
     const combinedFullStack = (fe + be) * 0.75
     const highestOther = Math.max(
       scores['Data Science'],

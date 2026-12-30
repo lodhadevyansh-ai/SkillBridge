@@ -183,7 +183,14 @@ Student profiles are automatically enriched on every `PUT /api/student/profile` 
 - **Skill Verification API:** `PATCH /api/student/profile/skills/verify` lets students `verify` or `reject` extracted skills with strict ownership checks and Zod validation while preserving manually verified skills.
 - **Experience & Primary Domain:** `totalExperienceMonths` computes the inclusive month union of valid experience ranges without double-counting overlaps; `primaryDomain` is deterministically inferred from weighted skill, experience, project, and education evidence (falling back to `Other` when evidence is insufficient).
 - **Enriched Profile Completeness:** `completeness` (`overallScore` 0–100, `sectionScores`, `missingSections`, `suggestions` with `+potentialScoreGain`) powers `ProfileCompletenessCard` on the Student Profile page. All calculated fields are server-derived and strip client-injected overrides.
-- **Phase 2.3 Compatibility Adapter:** Because Phase 2.3 (MongoDB-backed `Skill` taxonomy & autocomplete) is not yet implemented, `profileIntelligenceService.js` uses a pluggable taxonomy adapter over `server/src/utils/skillMatcher.js` designed for drop-in replacement once Phase 2.3 is added.
+- **Phase 2.3 Integration:** Uses the MongoDB-backed `Skill` taxonomy (`skillTaxonomyService.js`) to link `skillId`, `slug`, canonical names, and taxonomy categories directly onto `StudentProfile.normalizedSkills[]`.
+
+### Skill Taxonomy & Normalization (Phase 2.3)
+SkillBridge replaces hardcoded skill synonym maps with a centralized, extensible, hierarchical MongoDB-backed **Skill Taxonomy** (`Skill` model):
+- **Curated 520-Skill Dataset & Idempotent Seeder:** `server/src/db/skillsData/` contains 520 genuinely distinct curated skills across 18 controlled categories with aliases, parent-child hierarchies, related technologies, demand scores, and learning tips. Seed idempotently via `npm --prefix server run db:seed-skills` (preserves admin customizations and `isActive` flags).
+- **O(1) Cached Resolution & Conservative Fuzzy Matching:** `server/src/services/skillTaxonomyService.js` maintains an in-memory alias/slug/canonical lookup map (`O(1)` resolution), conservative Damerau-Levenshtein typo suggestions (never silently replacing ambiguous input), cycle-safe hierarchy traversal, and proximity scoring (`1.0` exact/alias, `0.6` parent-child, `0.4` related/sibling, `0` unrelated).
+- **APIs:** Authenticated `GET /api/skills/search?q=&category=&page=&limit=` (sub-30ms server-side warm-cache benchmark: **1.547 ms avg / 4.769 ms p95** across 520 skills and 1,083 aliases), plus admin-only `GET /api/admin/skills`, `POST /api/admin/skills`, `PUT /api/admin/skills/:id`, and transactional `POST /api/admin/skills/merge` (preserves historical `StudentProfile` references, deactivates source skill, refreshes cache, and logs `AuditLog`).
+- **Frontend Integration:** Reusable accessible `SkillAutocompleteInput` integrated into `StudentProfile` and `RecruiterJobCreate`, plus the `AdminSkills` governance console at `/admin/skills`.
 
 ---
 
@@ -193,7 +200,7 @@ SkillBridge uses **Vitest** with **V8 coverage enforcement** across both fronten
 
 ### Frontend Commands
 ```bash
-# Run frontend unit, component & integration tests (56 tests)
+# Run frontend unit, component & integration tests (58 tests)
 npm test
 
 # Run frontend tests with V8 coverage (enforces >= 70% line coverage)
@@ -208,7 +215,7 @@ npm run build
 
 ### Backend Commands
 ```bash
-# Run isolated backend Vitest suites against MongoMemoryReplSet (112 tests)
+# Run isolated backend Vitest suites against MongoMemoryReplSet (120 tests)
 npm --prefix server test
 
 # Run backend tests with V8 coverage (enforces >= 75% lines & statements)

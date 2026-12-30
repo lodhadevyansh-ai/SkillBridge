@@ -1,7 +1,8 @@
 import bcrypt from 'bcryptjs'
-import { User, Job, AdminSettings } from '../models/index.js'
+import { User, Job, AdminSettings, Skill } from '../models/index.js'
 import { isDatabaseConnected } from '../config/database.js'
 import { jobStore } from './jobStore.js'
+import { seedSkills } from './seedSkills.js'
 
 /**
  * Idempotently initialize MongoDB Atlas on first deployment.
@@ -123,6 +124,11 @@ export async function seedMongoIfEmpty() {
         await Job.insertMany(jobsToInsert, { ordered: false }).catch(() => {})
         console.log(`✅ [MongoDB] ${jobsToInsert.length} catalog job listings initialized.`)
       }
+    }
+
+    const skillCount = await Skill.countDocuments()
+    if (skillCount === 0) {
+      await seedSkills({ silent: false })
     }
   } catch (err) {
     console.warn('⚠️ [MongoDB] Error during initial database initialization:', err.message)

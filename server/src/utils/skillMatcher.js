@@ -1,197 +1,96 @@
 /**
- * Transparent, Rule-Based Resume-to-Job Skill Matching Utility
+ * Transparent, Taxonomy-Backed Resume-to-Job Skill Matching Utility
  *
- * NOTE: This is an algorithmic keyword-compatibility calculator, NOT artificial intelligence.
+ * Delegates canonical normalization, alias resolution, and learning guidance
+ * to the MongoDB-backed Skill Taxonomy Service (Phase 2.3).
+ *
+ * NOTE: This is an algorithmic compatibility calculator, NOT generative AI.
  */
 
-const SYNONYM_MAP = {
-  // Web & Frameworks
-  react: 'react',
-  reactjs: 'react',
-  'react.js': 'react',
-  nodejs: 'nodejs',
-  'node.js': 'nodejs',
-  node: 'nodejs',
-  nextjs: 'nextjs',
-  'next.js': 'nextjs',
-  next: 'nextjs',
-  vuejs: 'vue',
-  'vue.js': 'vue',
-  vue: 'vue',
-  typescript: 'typescript',
-  ts: 'typescript',
-  javascript: 'javascript',
-  js: 'javascript',
-  es6: 'javascript',
-  python: 'python',
-  py: 'python',
-
-  // Styling & UI
-  tailwind: 'tailwindcss',
-  tailwindcss: 'tailwindcss',
-  'tailwind css': 'tailwindcss',
-  css: 'css',
-  css3: 'css',
-  html: 'html',
-  html5: 'html',
-
-  // Design & UX
-  figma: 'figma',
-  'figma prototyping': 'figma',
-  'ui/ux': 'ui/ux design',
-  'ui/ux design': 'ui/ux design',
-  'ui ux': 'ui/ux design',
-  'ui ux design': 'ui/ux design',
-  ui: 'ui design',
-  'ui design': 'ui design',
-  'user interface': 'ui design',
-  ux: 'ux design',
-  'ux design': 'ux design',
-  'user experience': 'ux design',
-  'user research': 'user research',
-  wireframing: 'wireframing',
-  prototyping: 'prototyping',
-  'design systems': 'design systems',
-
-  // Databases & Cloud
-  postgres: 'postgresql',
-  postgresql: 'postgresql',
-  psql: 'postgresql',
-  mongo: 'mongodb',
-  mongodb: 'mongodb',
-  mysql: 'mysql',
-  redis: 'redis',
-  aws: 'aws',
-  'amazon web services': 'aws',
-  gcp: 'gcp',
-  'google cloud': 'gcp',
-  docker: 'docker',
-  containerization: 'docker',
-  kubernetes: 'kubernetes',
-  k8s: 'kubernetes',
-  'ci/cd': 'ci/cd',
-  cicd: 'ci/cd',
-
-  // General & Tools
-  git: 'git',
-  github: 'git',
-  'version control': 'git',
-  rest: 'rest apis',
-  'rest api': 'rest apis',
-  'rest apis': 'rest apis',
-  'restful apis': 'rest apis',
-  graphql: 'graphql',
-  gql: 'graphql',
-  testing: 'testing',
-  jest: 'testing',
-  cypress: 'testing',
-  qa: 'testing',
-  'agile/scrum': 'agile',
-  agile: 'agile',
-  scrum: 'agile',
-}
-
-const SKILL_RECOMMENDATIONS = {
-  typescript: {
-    priority: 'High',
-    estHours: 8,
-    tip: 'Essential for type safety in modern full-stack codebases. Recommended: official TypeScript Handbook.',
-  },
-  react: {
-    priority: 'High',
-    estHours: 15,
-    tip: 'Industry standard for modern declarative UI component development.',
-  },
-  'design systems': {
-    priority: 'High',
-    estHours: 10,
-    tip: 'Key for scalable product consistency; practice tokenization and accessible UI kits in Figma.',
-  },
-  figma: {
-    priority: 'High',
-    estHours: 6,
-    tip: 'Master auto-layout, interactive components, and developer handoff mode.',
-  },
-  'ui design': {
-    priority: 'Medium',
-    estHours: 12,
-    tip: 'Study typography scale, visual hierarchy, spacing systems, and contrast compliance (WCAG).',
-  },
-  'ux design': {
-    priority: 'Medium',
-    estHours: 14,
-    tip: 'Conduct qualitative interviews, journey mapping, and usability testing case studies.',
-  },
-  tailwindcss: {
-    priority: 'Medium',
-    estHours: 5,
-    tip: 'Accelerates responsive styling with utility-first composition and dark-mode tokens.',
-  },
-  nodejs: {
-    priority: 'High',
-    estHours: 12,
-    tip: 'Core for asynchronous backend services, middleware routing, and microservice APIs.',
-  },
-  postgresql: {
-    priority: 'Medium',
-    estHours: 8,
-    tip: 'Learn relational schema design, indexing strategies, and ACID transaction semantics.',
-  },
-  docker: {
-    priority: 'Medium',
-    estHours: 6,
-    tip: 'Practice multi-stage builds and local containerized development environments.',
-  },
-}
+import {
+  resolveSkillSync,
+  normalizeSkillName,
+  calculateSkillProximitySync,
+} from '../services/skillTaxonomyService.js'
 
 /**
- * Normalizes a skill string into a canonical representation
+ * Normalizes a skill string into a canonical lowercase lookup key using the
+ * MongoDB-backed Skill Taxonomy (falls back to normalized raw string for unknown skills).
  */
 export function normalizeSkill(skill) {
   if (!skill || typeof skill !== 'string') return ''
-  const trimmed = skill.trim().toLowerCase()
-  // Check exact dictionary match first
-  if (SYNONYM_MAP[trimmed]) return SYNONYM_MAP[trimmed]
+  const resolved = resolveSkillSync(skill, { allowFuzzy: false })
+  if (resolved.skill) {
+    return resolved.skill.canonicalNameLower
+  }
+  return normalizeSkillName(skill)
+}
 
-  // Strip punctuation and check again
-  const clean = trimmed
-    .replace(/[.,/#!$%^&*;:{}=\-_`~()]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-
-  return SYNONYM_MAP[clean] || clean
+function getDemandPriority(demandScore) {
+  if (typeof demandScore !== 'number') return 'Recommended'
+  if (demandScore >= 85) return 'High'
+  if (demandScore >= 65) return 'Medium'
+  return 'Recommended'
 }
 
 /**
  * Calculates deterministic skill compatibility between student profile skills and job required skills
+ * using the centralized Skill Taxonomy for canonical resolution and learning recommendations.
  */
 export function calculateSkillMatch(profileSkills = [], jobRequiredSkills = []) {
   const profileList = Array.isArray(profileSkills) ? profileSkills : []
   const requiredList = Array.isArray(jobRequiredSkills) ? jobRequiredSkills : []
 
-  // Create a map of normalized profile skills
+  // Resolve student skills once via O(1) taxonomy cache
   const normalizedProfileMap = new Map()
+  const resolvedProfileEntries = []
   profileList.forEach((sk) => {
-    const norm = normalizeSkill(sk)
-    if (norm) normalizedProfileMap.set(norm, sk)
+    const resolved = resolveSkillSync(sk, { allowFuzzy: false })
+    const key = resolved.skill ? resolved.skill.slug : normalizeSkillName(sk)
+    if (key && !normalizedProfileMap.has(key)) {
+      normalizedProfileMap.set(key, { raw: sk, resolved })
+      resolvedProfileEntries.push({ raw: sk, resolved })
+    }
   })
 
   // Compare against job required skills
   const matchingSkills = []
   const missingSkills = []
+  const relatedMatches = []
 
   requiredList.forEach((reqSkill) => {
-    const norm = normalizeSkill(reqSkill)
-    if (normalizedProfileMap.has(norm)) {
+    const resolvedReq = resolveSkillSync(reqSkill, { allowFuzzy: false })
+    const key = resolvedReq.skill ? resolvedReq.skill.slug : normalizeSkillName(reqSkill)
+
+    if (key && normalizedProfileMap.has(key)) {
       matchingSkills.push({
         skill: reqSkill,
-        profileSkill: normalizedProfileMap.get(norm),
-        normalized: norm,
+        profileSkill: normalizedProfileMap.get(key).raw,
+        normalized: resolvedReq.skill ? resolvedReq.skill.canonicalNameLower : key,
       })
     } else {
+      // Check taxonomy proximity for partial/related signal (explainable metadata)
+      let bestProximity = null
+      for (const profEntry of resolvedProfileEntries) {
+        const prox = calculateSkillProximitySync(profEntry.raw, reqSkill)
+        if (prox.score > 0 && (!bestProximity || prox.score > bestProximity.score)) {
+          bestProximity = {
+            requiredSkill: reqSkill,
+            profileSkill: profEntry.raw,
+            score: prox.score,
+            reason: prox.reason,
+            explanation: prox.explanation,
+          }
+        }
+      }
+      if (bestProximity) {
+        relatedMatches.push(bestProximity)
+      }
+
       missingSkills.push({
         skill: reqSkill,
-        normalized: norm,
+        normalized: resolvedReq.skill ? resolvedReq.skill.canonicalNameLower : key,
+        taxonomySkill: resolvedReq.skill,
       })
     }
   })
@@ -204,7 +103,6 @@ export function calculateSkillMatch(profileSkills = [], jobRequiredSkills = []) 
     matchScore = Math.min(100, Math.round((matchCount / totalRequired) * 100))
   }
 
-  // Determine qualitative compatibility level
   let matchLevel = 'High Compatibility'
   let matchBadgeColor = 'emerald'
   if (matchScore < 50) {
@@ -215,18 +113,24 @@ export function calculateSkillMatch(profileSkills = [], jobRequiredSkills = []) 
     matchBadgeColor = 'indigo'
   }
 
-  // Build targeted improvement suggestions for missing skills
+  // Build targeted improvement suggestions directly from taxonomy metadata
   const suggestedImprovements = missingSkills.slice(0, 4).map((item) => {
-    const info = SKILL_RECOMMENDATIONS[item.normalized] || {
-      priority: 'Recommended',
-      estHours: 6,
-      tip: `Review foundational concepts and build a hands-on mini-project demonstrating ${item.skill}.`,
+    const tax = item.taxonomySkill
+    if (tax) {
+      return {
+        skill: item.skill,
+        priority: getDemandPriority(tax.demandScore),
+        estHours: tax.estHours || 10,
+        tip:
+          tax.learningTips ||
+          `Build practical fluency in ${tax.canonicalName} and demonstrate it in a portfolio project.`,
+      }
     }
     return {
       skill: item.skill,
-      priority: info.priority,
-      estHours: info.estHours,
-      tip: info.tip,
+      priority: 'Recommended',
+      estHours: 6,
+      tip: `Review foundational concepts and build a hands-on mini-project demonstrating ${item.skill}.`,
     }
   })
 
@@ -239,15 +143,16 @@ export function calculateSkillMatch(profileSkills = [], jobRequiredSkills = []) 
     missingCount: missingSkills.length,
     matchingSkills: matchingSkills.map((m) => m.skill),
     missingSkills: missingSkills.map((m) => m.skill),
+    relatedMatches,
     suggestedImprovements,
     calculationDetails: {
       formula: 'Match % = (Matching Skills / Total Required Skills) × 100',
       matchingCount: matchCount,
       totalRequired,
       isAI: false,
-      algorithm: 'Deterministic keyword overlap with canonical synonym normalization',
+      algorithm: 'Deterministic skill overlap backed by MongoDB Skill Taxonomy canonicalization',
     },
     disclaimer:
-      'This match score is an algorithmic estimate based on listed keywords in your candidate profile compared against employer requirements. It is provided for informational and self-improvement purposes only, does NOT use generative AI, and does not guarantee shortlisting or hiring success.',
+      'This match score is an algorithmic estimate based on listed skills in your candidate profile compared against employer requirements using the SkillBridge Skill Taxonomy. It is provided for informational and self-improvement purposes only, does NOT use generative AI, and does not guarantee shortlisting or hiring success.',
   }
 }

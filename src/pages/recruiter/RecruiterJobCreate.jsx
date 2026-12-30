@@ -27,6 +27,7 @@ import {
   Badge,
   Skeleton,
 } from '../../components/ui'
+import { SkillAutocompleteInput } from '../../components/ui/SkillAutocompleteInput'
 import { useAuth } from '../../hooks/useAuth'
 import { recruiterService } from '../../services/recruiterService'
 
@@ -198,13 +199,6 @@ export function RecruiterJobCreate() {
       ...prev,
       skills: prev.skills.filter((s) => s !== skillToRemove),
     }))
-  }
-
-  const handleKeyDownSkill = (e) => {
-    if (e.key === 'Enter' || e.key === ',') {
-      e.preventDefault()
-      handleAddSkill()
-    }
   }
 
   // Validate form
@@ -595,32 +589,21 @@ export function RecruiterJobCreate() {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-              Target Skills <span className="text-red-500">*</span>
-            </label>
-            <div className="flex gap-2">
-              <div className="relative flex-1">
-                <input
-                  type="text"
-                  placeholder="Type a skill and press Enter or comma (e.g. React, Docker, Python)..."
-                  value={skillInput}
-                  onChange={(e) => setSkillInput(e.target.value)}
-                  onKeyDown={handleKeyDownSkill}
-                  className="w-full bg-slate-50 dark:bg-slate-900/60 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 text-sm border border-slate-200 dark:border-slate-800 rounded-xl px-3.5 py-2.5 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-                />
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => handleAddSkill()}
-                leftIcon={Plus}
-              >
-                Add
-              </Button>
-            </div>
-            {errors.skills && (
-              <p className="mt-1.5 text-xs text-red-500">{errors.skills}</p>
-            )}
+            <SkillAutocompleteInput
+              label="Target Skills *"
+              value={formData.skills}
+              onChange={(nextSkills) => {
+                setFormData((prev) => ({ ...prev, skills: nextSkills }))
+                if (errors.skills) {
+                  setErrors((prev) => ({ ...prev, skills: undefined }))
+                }
+              }}
+              placeholder="Type a skill to search taxonomy (e.g. React, Docker, Python)..."
+              showAddButton={true}
+              showSelectedChips={false}
+              error={errors.skills}
+              helperText="Search canonical skills and aliases from the SkillBridge taxonomy."
+            />
           </div>
 
           {/* Active Skills List */}

@@ -21,6 +21,7 @@ import applicationRoutes from './routes/application.routes.js'
 import recruiterRoutes from './routes/recruiter.routes.js'
 import adminRoutes from './routes/admin.routes.js'
 import notificationRoutes from './routes/notification.routes.js'
+import skillRoutes from './routes/skill.routes.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -359,6 +360,9 @@ app.use('/api/admin', adminRoutes)
 
 // Notifications
 app.use('/api/notifications', notificationRoutes)
+
+// Skill Taxonomy Search & Autocomplete
+app.use('/api/skills', skillRoutes)
 
 // ==========================================
 // 8.5. OPENAPI 3.1 SPECIFICATION & SWAGGER UI

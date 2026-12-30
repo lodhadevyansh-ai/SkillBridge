@@ -10,4 +10,5 @@ export { EmailLog } from './EmailLog.js'
 export { RefreshToken } from './RefreshToken.js'
 export { RevokedToken } from './RevokedToken.js'
 export { ResumeParseJob } from './ResumeParseJob.js'
+export { Skill } from './Skill.js'
 

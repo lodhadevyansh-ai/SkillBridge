@@ -54,6 +54,7 @@ const AdminDashboard = lazy(() => import('../pages/admin/AdminDashboard').then((
 const AdminUsers = lazy(() => import('../pages/admin/AdminUsers').then((m) => ({ default: m.AdminUsers })))
 const AdminJobs = lazy(() => import('../pages/admin/AdminJobs').then((m) => ({ default: m.AdminJobs })))
 const AdminReports = lazy(() => import('../pages/admin/AdminReports').then((m) => ({ default: m.AdminReports })))
+const AdminSkills = lazy(() => import('../pages/admin/AdminSkills').then((m) => ({ default: m.AdminSkills })))
 const AdminSettings = lazy(() => import('../pages/admin/AdminSettings').then((m) => ({ default: m.AdminSettings })))
 
 export function AppRoutes() {
@@ -131,6 +132,7 @@ export function AppRoutes() {
           <Route path="students" element={<AdminUsers key="users-students" defaultRole="student" />} />
           <Route path="recruiters" element={<AdminUsers key="users-recruiters" defaultRole="recruiter" />} />
           <Route path="jobs" element={<AdminJobs />} />
+          <Route path="skills" element={<AdminSkills />} />
           <Route path="reports" element={<AdminReports key="reports-logs" defaultTab="logs" />} />
           <Route path="analytics" element={<AdminReports key="reports-analytics" defaultTab="analytics" />} />
           <Route path="settings" element={<AdminSettings />} />

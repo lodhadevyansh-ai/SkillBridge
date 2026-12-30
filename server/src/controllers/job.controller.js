@@ -1,6 +1,7 @@
 import { jobStore } from '../db/jobStore.js'
 import { studentStore } from '../db/studentStore.js'
 import { calculateSkillMatch } from '../utils/skillMatcher.js'
+import { initializeTaxonomyCache } from '../services/skillTaxonomyService.js'
 import { auditLogger } from '../services/auditLogger.js'
 import { asyncHandler } from '../middleware/asyncHandler.js'
 import { AppError } from '../utils/AppError.js'
@@ -51,7 +52,9 @@ export const getJobById = asyncHandler(async (req, res) => {
 
   // Attach skill match calculation if profile exists or default profile
   try {
-    const profile = await studentStore.getProfile(studentId)
+    await initializeTaxonomyCache()
+    await initializeTaxonomyCache()
+  const profile = await studentStore.getProfile(studentId)
     const profileSkills = profile?.skills || [
       'Figma',
       'UI/UX Design',
@@ -81,6 +84,7 @@ export const getJobSkillMatch = asyncHandler(async (req, res) => {
     throw new AppError(`Opportunity with ID '${id}' was not found.`, 404, 'RESOURCE_NOT_FOUND')
   }
 
+  await initializeTaxonomyCache()
   const profile = await studentStore.getProfile(studentId)
   const profileSkills = profile?.skills || [
     'Figma',

@@ -1,7 +1,10 @@
-import { normalizeSkill as legacyNormalizeKey } from '../utils/skillMatcher.js'
+import { SKILL_CATEGORIES } from '../models/Skill.js'
+import { resolveSkillSync } from './skillTaxonomyService.js'
 import { inferPrimaryDomain } from './domainInferenceService.js'
 
 export const ALLOWED_SKILL_CATEGORIES = [
+  ...SKILL_CATEGORIES,
+  // Legacy Phase 2.2 categories preserved for historical records
   'Frontend',
   'Backend',
   'Full Stack',
@@ -11,72 +14,10 @@ export const ALLOWED_SKILL_CATEGORIES = [
   'Database',
   'Design',
   'Product and Management',
-  'Soft Skills',
-  'Other',
 ]
 
 export const ALLOWED_SKILL_SOURCES = ['manual', 'parsed', 'project']
 export const ALLOWED_PROFICIENCY_LEVELS = ['beginner', 'intermediate', 'advanced', 'expert', 'unknown']
-
-/**
- * Compatibility taxonomy metadata layered over skillMatcher.js's existing SYNONYM_MAP.
- * Designed so Phase 2.3's MongoDB-backed skillTaxonomyService can be injected via `taxonomyAdapter`
- * without duplicating taxonomy infrastructure or breaking existing callers.
- */
-const CANONICAL_METADATA = {
-  react: { canonicalName: 'React', category: 'Frontend' },
-  nextjs: { canonicalName: 'Next.js', category: 'Frontend' },
-  vue: { canonicalName: 'Vue.js', category: 'Frontend' },
-  angular: { canonicalName: 'Angular', category: 'Frontend' },
-  javascript: { canonicalName: 'JavaScript', category: 'Frontend' },
-  typescript: { canonicalName: 'TypeScript', category: 'Frontend' },
-  html: { canonicalName: 'HTML', category: 'Frontend' },
-  css: { canonicalName: 'CSS', category: 'Frontend' },
-  tailwindcss: { canonicalName: 'Tailwind CSS', category: 'Frontend' },
-  nodejs: { canonicalName: 'Node.js', category: 'Backend' },
-  express: { canonicalName: 'Express', category: 'Backend' },
-  'rest apis': { canonicalName: 'REST APIs', category: 'Backend' },
-  graphql: { canonicalName: 'GraphQL', category: 'Backend' },
-  java: { canonicalName: 'Java', category: 'Backend' },
-  python: { canonicalName: 'Python', category: 'Backend' },
-  django: { canonicalName: 'Django', category: 'Backend' },
-  spring: { canonicalName: 'Spring Boot', category: 'Backend' },
-  mongodb: { canonicalName: 'MongoDB', category: 'Database' },
-  postgresql: { canonicalName: 'PostgreSQL', category: 'Database' },
-  mysql: { canonicalName: 'MySQL', category: 'Database' },
-  redis: { canonicalName: 'Redis', category: 'Database' },
-  sql: { canonicalName: 'SQL', category: 'Database' },
-  aws: { canonicalName: 'AWS', category: 'Cloud and DevOps' },
-  gcp: { canonicalName: 'GCP', category: 'Cloud and DevOps' },
-  azure: { canonicalName: 'Azure', category: 'Cloud and DevOps' },
-  docker: { canonicalName: 'Docker', category: 'Cloud and DevOps' },
-  kubernetes: { canonicalName: 'Kubernetes', category: 'Cloud and DevOps' },
-  'ci/cd': { canonicalName: 'CI/CD', category: 'Cloud and DevOps' },
-  git: { canonicalName: 'Git', category: 'Cloud and DevOps' },
-  linux: { canonicalName: 'Linux', category: 'Cloud and DevOps' },
-  'machine learning': { canonicalName: 'Machine Learning', category: 'AI and Machine Learning' },
-  'deep learning': { canonicalName: 'Deep Learning', category: 'AI and Machine Learning' },
-  pytorch: { canonicalName: 'PyTorch', category: 'AI and Machine Learning' },
-  tensorflow: { canonicalName: 'TensorFlow', category: 'AI and Machine Learning' },
-  'scikit-learn': { canonicalName: 'Scikit-learn', category: 'AI and Machine Learning' },
-  pandas: { canonicalName: 'Pandas', category: 'Data and Analytics' },
-  numpy: { canonicalName: 'NumPy', category: 'Data and Analytics' },
-  'data analysis': { canonicalName: 'Data Analysis', category: 'Data and Analytics' },
-  tableau: { canonicalName: 'Tableau', category: 'Data and Analytics' },
-  figma: { canonicalName: 'Figma', category: 'Design' },
-  'ui/ux design': { canonicalName: 'UI/UX Design', category: 'Design' },
-  'ui design': { canonicalName: 'UI Design', category: 'Design' },
-  'ux design': { canonicalName: 'UX Design', category: 'Design' },
-  'user research': { canonicalName: 'User Research', category: 'Design' },
-  wireframing: { canonicalName: 'Wireframing', category: 'Design' },
-  prototyping: { canonicalName: 'Prototyping', category: 'Design' },
-  'design systems': { canonicalName: 'Design Systems', category: 'Design' },
-  agile: { canonicalName: 'Agile', category: 'Product and Management' },
-  'product management': { canonicalName: 'Product Management', category: 'Product and Management' },
-  testing: { canonicalName: 'Testing', category: 'Backend' },
-  communication: { canonicalName: 'Communication', category: 'Soft Skills' },
-  leadership: { canonicalName: 'Leadership', category: 'Soft Skills' },
-}
 
 export function buildStableSkillId(canonicalName) {
   const slug = String(canonicalName || '')
@@ -87,25 +28,25 @@ export function buildStableSkillId(canonicalName) {
 }
 
 /**
- * Default batch-capable compatibility adapter backed by skillMatcher.js.
- * Phase 2.3 can supply an async/sync adapter resolving against the MongoDB Skill collection.
+ * Default batch-capable taxonomy adapter backed by the MongoDB Skill Taxonomy Service (Phase 2.3).
  */
 export function defaultTaxonomyAdapter(rawNames = []) {
   const results = new Map()
   for (const raw of rawNames) {
     const cleaned = String(raw || '').trim()
     if (!cleaned) continue
-    const key = legacyNormalizeKey(cleaned)
-    const meta = CANONICAL_METADATA[key]
-    if (meta) {
+    const resolved = resolveSkillSync(cleaned, { allowFuzzy: false })
+    if (resolved.skill) {
       results.set(cleaned, {
-        skillId: null,
-        canonicalName: meta.canonicalName,
-        category: meta.category,
+        skillId: resolved.skill.id || null,
+        slug: resolved.skill.slug || null,
+        canonicalName: resolved.skill.canonicalName,
+        category: resolved.skill.category || 'Other',
       })
     } else {
       results.set(cleaned, {
         skillId: null,
+        slug: null,
         canonicalName: cleaned,
         category: 'Other',
       })
@@ -191,6 +132,7 @@ export function normalizeSkills(
       mergedMap.set(canonicalKey, {
         id: buildStableSkillId(resolved.canonicalName),
         skillId: resolved.skillId || null,
+        slug: resolved.slug || null,
         rawName: entry.rawName,
         canonicalName: resolved.canonicalName,
         category: ALLOWED_SKILL_CATEGORIES.includes(resolved.category)

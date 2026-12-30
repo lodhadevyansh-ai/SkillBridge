@@ -4,6 +4,7 @@ import { logger } from './src/utils/logger.js'
 import app from './src/app.js'
 import { connectDatabase, isDatabaseConnected } from './src/config/database.js'
 import { seedMongoIfEmpty } from './src/db/seedMongo.js'
+import { initializeTaxonomyCache } from './src/services/skillTaxonomyService.js'
 
 async function bootstrap() {
   try {
@@ -23,9 +24,11 @@ async function bootstrap() {
       const conn = await connectDatabase()
       if (conn) {
         await seedMongoIfEmpty()
+        await initializeTaxonomyCache()
       }
     } else {
       logger.info('Running in non-production mode without MONGODB_URI (local store fallback)')
+      await initializeTaxonomyCache()
     }
 
     if (isProduction && !isDatabaseConnected()) {
