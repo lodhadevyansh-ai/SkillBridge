@@ -11,4 +11,5 @@ export { RefreshToken } from './RefreshToken.js'
 export { RevokedToken } from './RevokedToken.js'
 export { ResumeParseJob } from './ResumeParseJob.js'
 export { Skill } from './Skill.js'
+export { RecommendationFeedback } from './RecommendationFeedback.js'
 

@@ -15,6 +15,7 @@ import {
   RevokedToken,
   ResumeParseJob,
   Skill,
+  RecommendationFeedback,
 } from '../models/index.js'
 
 export const REGISTERED_MODELS = [
@@ -31,6 +32,7 @@ export const REGISTERED_MODELS = [
   RevokedToken,
   ResumeParseJob,
   Skill,
+  RecommendationFeedback,
 ]
 
 /**

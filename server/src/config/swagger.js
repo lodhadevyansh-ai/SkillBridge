@@ -860,6 +860,46 @@ export const swaggerDefinition = {
           disclaimer: { type: 'string' },
         },
       },
+      RecommendationItem: {
+        type: 'object',
+        properties: {
+          job: { $ref: '#/components/schemas/Job' },
+          matchScore: { type: ['number', 'null'], minimum: 0, maximum: 100, example: 85 },
+          rankPosition: { type: 'integer', minimum: 1, example: 1 },
+          impressionId: { type: 'string', example: 'imp_a1b2c3d4e5f60708' },
+          matchingMode: { type: 'string', enum: ['hybrid', 'fallback', 'cold_start'], example: 'hybrid' },
+          reasons: { type: 'array', items: { type: 'string' }, maxItems: 3 },
+          matchedSkills: { type: 'array', items: { type: 'string' } },
+          missingSkills: { type: 'array', items: { type: 'string' } },
+        },
+      },
+      RecommendationFeedResponse: {
+        type: 'object',
+        properties: {
+          recommendations: {
+            type: 'array',
+            items: { $ref: '#/components/schemas/RecommendationItem' },
+          },
+          recommendationMode: { type: 'string', enum: ['personalized', 'cold_start'], example: 'personalized' },
+          retrievalMode: { type: 'string', enum: ['atlas_vector_search', 'mongodb_fallback'], example: 'mongodb_fallback' },
+          profileCompletionPrompt: { type: 'boolean', example: false },
+          pagination: { $ref: '#/components/schemas/PaginationMeta' },
+        },
+      },
+      RecommendationFeedbackRequest: {
+        type: 'object',
+        required: ['impressionId', 'rankPosition', 'action'],
+        properties: {
+          impressionId: { type: 'string', example: 'imp_a1b2c3d4e5f60708' },
+          rankPosition: { type: 'integer', minimum: 1, maximum: 500, example: 2 },
+          matchScore: { type: ['number', 'null'], minimum: 0, maximum: 100, example: 85 },
+          action: { type: 'string', enum: ['click', 'save', 'apply', 'dismiss'] },
+          reason: {
+            type: ['string', 'null'],
+            enum: ['not_relevant', 'already_applied', 'location_mismatch', 'experience_mismatch', 'not_interested', 'other', null],
+          },
+        },
+      },
     },
     responses: {
       BadRequest: {

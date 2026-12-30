@@ -18,12 +18,18 @@ import {
   getResumeParseResult,
   applyResumeParseResult,
   verifyProfileSkills,
+  getRecommendations,
+  submitRecommendationFeedback,
 } from '../controllers/student.controller.js'
 import { getStudentAnalytics } from '../controllers/analytics.controller.js'
 import { authenticateToken, requireRole } from '../middleware/auth.middleware.js'
 import { validateBody } from '../middleware/validate.middleware.js'
 import { resumeUploadMiddleware } from '../middleware/upload.middleware.js'
-import { updateProfileSchema, verifySkillsSchema } from '../validators/student.validator.js'
+import {
+  updateProfileSchema,
+  verifySkillsSchema,
+  recommendationFeedbackSchema,
+} from '../validators/student.validator.js'
 import { applyParsedProfileSchema } from '../validators/resumeParse.validator.js'
 
 const router = express.Router()
@@ -739,5 +745,105 @@ router.patch('/resumes/:id/default', authenticateToken, requireRole('student'), 
  */
 // Protected resume download/access check (accessible to student owner, job recruiter, or admin)
 router.get('/resumes/:id/access', authenticateToken, getResumeAccess)
+
+/**
+ * @openapi
+ * /api/student/recommendations:
+ *   get:
+ *     operationId: getStudentRecommendations
+ *     tags: [Students, Jobs]
+ *     summary: Retrieve personalized ranked job recommendations for the authenticated student
+ *     description: Executes two-stage candidate retrieval (Atlas `$vectorSearch` when enabled or deterministic MongoDB fallback) and multi-factor re-ranking (semantic hybrid match, exponential freshness decay, student behavioral boost, and dismissal penalties). Excludes already-applied, dismissed, inactive, and expired jobs. Supports cold-start mode for incomplete profiles without fabricating match scores.
+ *     x-required-role: student
+ *     security:
+ *       - bearerAuth: []
+ *       - accessTokenCookie: []
+ *     parameters:
+ *       - in: query
+ *         name: page
+ *         schema: { type: integer, minimum: 1, default: 1 }
+ *       - in: query
+ *         name: limit
+ *         schema: { type: integer, minimum: 1, maximum: 20, default: 10 }
+ *       - in: query
+ *         name: type
+ *         schema: { type: string }
+ *       - in: query
+ *         name: arrangement
+ *         schema: { type: string }
+ *       - in: query
+ *         name: location
+ *         schema: { type: string }
+ *       - in: query
+ *         name: search
+ *         schema: { type: string }
+ *     responses:
+ *       '200':
+ *         description: Personalized job recommendations returned.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 data: { $ref: '#/components/schemas/RecommendationFeedResponse' }
+ *       '401':
+ *         $ref: '#/components/responses/Unauthorized'
+ *       '403':
+ *         $ref: '#/components/responses/Forbidden'
+ */
+router.get('/recommendations', authenticateToken, requireRole('student'), getRecommendations)
+
+/**
+ * @openapi
+ * /api/student/recommendations/{jobId}/feedback:
+ *   post:
+ *     operationId: submitStudentRecommendationFeedback
+ *     tags: [Students, Jobs]
+ *     summary: Record behavioral feedback for a recommended job
+ *     description: Records `click`, `save`, `apply`, or `dismiss` feedback tied to a server-issued `impressionId` for the authenticated student. Validates against stored server impressions to prevent score tampering and cross-student manipulation.
+ *     x-required-role: student
+ *     security:
+ *       - bearerAuth: []
+ *       - accessTokenCookie: []
+ *         csrfTokenHeader: []
+ *     parameters:
+ *       - in: path
+ *         name: jobId
+ *         required: true
+ *         schema: { type: string }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/RecommendationFeedbackRequest'
+ *     responses:
+ *       '201':
+ *         description: Recommendation feedback recorded.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 message: { type: string }
+ *                 data: { type: object, additionalProperties: true }
+ *       '400':
+ *         $ref: '#/components/responses/BadRequest'
+ *       '401':
+ *         $ref: '#/components/responses/Unauthorized'
+ *       '403':
+ *         $ref: '#/components/responses/Forbidden'
+ *       '404':
+ *         $ref: '#/components/responses/NotFound'
+ */
+router.post(
+  '/recommendations/:jobId/feedback',
+  authenticateToken,
+  requireRole('student'),
+  validateBody(recommendationFeedbackSchema),
+  submitRecommendationFeedback
+)
 
 export default router

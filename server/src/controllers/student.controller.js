@@ -3,6 +3,11 @@ import { recruiterStore } from '../db/recruiterStore.js'
 import { cloudinaryService } from '../services/cloudinaryService.js'
 import { scheduleStudentEmbeddingRefresh } from '../services/embeddingService.js'
 import {
+  generateRecommendations,
+  recordRecommendationFeedback,
+  invalidateStudentRecommendationCache,
+} from '../services/recommendationService.js'
+import {
   orchestrateResumeParse,
   getParseJobForUser,
   applyVerifiedParseJob,
@@ -133,6 +138,7 @@ export const updateProfile = asyncHandler(async (req, res) => {
   }
 
   const updated = await studentStore.updateProfile(req.user.id, updates)
+  invalidateStudentRecommendationCache(req.user.id)
   scheduleStudentEmbeddingRefresh(req.user.id, updates)
   return res.status(200).json({
     success: true,
@@ -429,6 +435,7 @@ export const verifyProfileSkills = asyncHandler(async (req, res) => {
     skillIds,
     canonicalNames,
   })
+  invalidateStudentRecommendationCache(req.user.id)
   scheduleStudentEmbeddingRefresh(req.user.id, { skills: true })
 
   return res.status(200).json({
@@ -446,5 +453,70 @@ export const verifyProfileSkills = asyncHandler(async (req, res) => {
       action === 'verify'
         ? 'Skill verification status updated successfully.'
         : 'Selected extracted skill(s) removed from your profile.',
+  })
+})
+
+/**
+ * GET /api/student/recommendations
+ * Return personalized, ranked active job recommendations for the authenticated student.
+ */
+export const getRecommendations = asyncHandler(async (req, res) => {
+  if (!req.user?.id) {
+    throw new AppError('Authentication required.', 401, 'UNAUTHORIZED')
+  }
+
+  const {
+    page = 1,
+    limit = 10,
+    type = 'all',
+    arrangement = 'all',
+    location = 'all',
+    search = '',
+  } = req.query
+
+  const result = await generateRecommendations(req.user.id, {
+    page,
+    limit,
+    type,
+    arrangement,
+    location,
+    search,
+  })
+
+  return res.status(200).json({
+    success: true,
+    data: result,
+  })
+})
+
+/**
+ * POST /api/student/recommendations/:jobId/feedback
+ * Record validated behavioral feedback (click, save, apply, dismiss) tied to a server impression.
+ */
+export const submitRecommendationFeedback = asyncHandler(async (req, res) => {
+  if (!req.user?.id) {
+    throw new AppError('Authentication required.', 401, 'UNAUTHORIZED')
+  }
+
+  const { jobId } = req.params
+  if (!jobId || jobId.length > 120) {
+    throw new AppError('Valid jobId is required.', 400, 'BAD_REQUEST')
+  }
+
+  const { impressionId, rankPosition, matchScore, action, reason } = req.body
+  const feedback = await recordRecommendationFeedback({
+    userId: req.user.id,
+    jobId,
+    impressionId,
+    rankPosition,
+    matchScore,
+    action,
+    reason,
+  })
+
+  return res.status(201).json({
+    success: true,
+    message: `Recommendation ${action} feedback recorded.`,
+    data: feedback,
   })
 })

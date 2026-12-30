@@ -12,6 +12,8 @@ import {
   Video,
   Eye,
   AlertCircle,
+  Sparkles,
+  ThumbsDown,
 } from 'lucide-react'
 import {
   Badge,
@@ -93,14 +95,26 @@ export function StudentDashboard() {
   const [error, setError] = useState(null)
   const [isInterviewModalOpen, setIsInterviewModalOpen] = useState(false)
   const [bookmarkingId, setBookmarkingId] = useState(null)
+  const [recommendations, setRecommendations] = useState([])
+  const [recommendationMode, setRecommendationMode] = useState('personalized')
+  const [recsError, setRecsError] = useState('')
+  const [dismissNotice, setDismissNotice] = useState('')
 
-  // Fetch dashboard data from backend API
+  // Fetch dashboard data & live personalized recommendations from backend API
   const refreshDashboard = async () => {
     setLoading(true)
     setError(null)
+    setRecsError('')
     try {
-      const responseData = await studentService.getDashboard()
+      const [responseData, recRes] = await Promise.all([
+        studentService.getDashboard(),
+        studentService.getRecommendations({ limit: 4 }).catch(() => null),
+      ])
       setData(responseData)
+      if (recRes && Array.isArray(recRes.recommendations)) {
+        setRecommendations(recRes.recommendations)
+        setRecommendationMode(recRes.recommendationMode || 'personalized')
+      }
     } catch (err) {
       console.warn('Backend API connection warning, utilizing local fallback:', err.message)
       setData(FALLBACK_DASHBOARD)
@@ -114,11 +128,17 @@ export function StudentDashboard() {
 
   useEffect(() => {
     let isMounted = true
-    studentService
-      .getDashboard()
-      .then((res) => {
+    Promise.all([
+      studentService.getDashboard(),
+      studentService.getRecommendations({ limit: 4 }).catch(() => null),
+    ])
+      .then(([res, recRes]) => {
         if (isMounted) {
           setData(res)
+          if (recRes && Array.isArray(recRes.recommendations)) {
+            setRecommendations(recRes.recommendations)
+            setRecommendationMode(recRes.recommendationMode || 'personalized')
+          }
           setLoading(false)
         }
       })
@@ -137,6 +157,25 @@ export function StudentDashboard() {
       isMounted = false
     }
   }, [])
+
+  const handleDismissRecommendation = async (e, rec) => {
+    e.stopPropagation()
+    const jobId = rec.job?.id || rec.id
+    setRecommendations((prev) => prev.filter((item) => (item.job?.id || item.id) !== jobId))
+    setDismissNotice(`Dismissed "${rec.job?.title || rec.title}". We will refine your recommendations.`)
+    setTimeout(() => setDismissNotice(''), 3500)
+    if (rec.impressionId) {
+      try {
+        await studentService.submitRecommendationFeedback(jobId, 'dismiss', 'not_interested', {
+          impressionId: rec.impressionId,
+          rankPosition: rec.rankPosition,
+          matchScore: rec.matchScore,
+        })
+      } catch {
+        // Non-blocking feedback failure
+      }
+    }
+  }
 
   // Handle bookmarking job
   const handleToggleBookmark = async (e, jobId) => {
@@ -370,10 +409,22 @@ export function StudentDashboard() {
 
       {/* 5. Recommended Jobs ("Picked for your potential") & Keep Growing Card */}
       <div className="space-y-4">
-        <div className="flex items-center justify-between">
-          <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white tracking-tight">
-            Picked for your potential
-          </h3>
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-2">
+            <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white tracking-tight">
+              Picked for your potential
+            </h3>
+            {recommendationMode === 'cold_start' ? (
+              <Badge variant="warning" className="text-[10px]">
+                Starter Feed
+              </Badge>
+            ) : recommendations.length > 0 ? (
+              <Badge variant="primary" className="text-[10px] inline-flex items-center gap-1">
+                <Sparkles className="w-2.5 h-2.5" />
+                <span>Personalized</span>
+              </Badge>
+            ) : null}
+          </div>
           <Link
             to="/student/jobs"
             className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
@@ -382,98 +433,215 @@ export function StudentDashboard() {
           </Link>
         </div>
 
+        {recommendationMode === 'cold_start' && (
+          <div className="p-3.5 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-900/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <p className="text-amber-800 dark:text-amber-200">
+              Showing active opportunities while your profile is getting started. Add skills or upload a resume to unlock personalized match scores.
+            </p>
+            <Button size="sm" variant="outline" onClick={() => navigate('/student/profile')}>
+              Complete profile
+            </Button>
+          </div>
+        )}
+
+        {dismissNotice && (
+          <div
+            role="status"
+            className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 text-xs text-slate-700 dark:text-slate-200 font-medium"
+          >
+            {dismissNotice}
+          </div>
+        )}
+
+        {recsError && (
+          <div role="alert" className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 text-xs text-red-600 dark:text-red-300">
+            {recsError}
+          </div>
+        )}
+
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Job Recommendation Cards (2 Cols) */}
           <div className="lg:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-4">
-            {currentData.recommendedJobs?.length > 0 ? (
-              currentData.recommendedJobs.map((job) => (
-                <div
-                  key={job.id}
-                  onClick={() => navigate(`/student/jobs/${job.id}`)}
-                  className="bg-white dark:bg-[#161928] border border-slate-200/80 dark:border-[#282D4A] rounded-2xl p-5 hover:border-indigo-300 dark:hover:border-indigo-700/60 transition-all duration-200 shadow-xs hover:shadow-sm cursor-pointer flex flex-col justify-between group"
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-bold flex items-center justify-center text-sm border border-slate-200/60 dark:border-slate-700/60">
-                          {job.logo || job.company[0]}
+            {(() => {
+              const feedItems =
+                recommendations.length > 0
+                  ? recommendations
+                  : (currentData.recommendedJobs || []).map((job, idx) => ({
+                      job,
+                      matchScore: job.matchScore ?? null,
+                      rankPosition: idx + 1,
+                      impressionId: null,
+                      reasons: [],
+                      missingSkills: [],
+                    }))
+
+              return feedItems.length > 0 ? (
+                feedItems.map((rec) => {
+                  const job = rec.job || rec
+                  const displayScore = rec.matchScore ?? job.matchScore
+                  const reasons = Array.isArray(rec.reasons) ? rec.reasons.slice(0, 3) : []
+                  const missingPreview = Array.isArray(rec.missingSkills)
+                    ? rec.missingSkills.slice(0, 3)
+                    : []
+
+                  return (
+                    <div
+                      key={job.id}
+                      onClick={() => {
+                        if (rec.impressionId) {
+                          studentService
+                            .submitRecommendationFeedback(job.id, 'click', null, {
+                              impressionId: rec.impressionId,
+                              rankPosition: rec.rankPosition,
+                              matchScore: rec.matchScore,
+                            })
+                            .catch(() => {})
+                        }
+                        navigate(`/student/jobs/${job.id}`)
+                      }}
+                      className="bg-white dark:bg-[#161928] border border-slate-200/80 dark:border-[#282D4A] rounded-2xl p-5 hover:border-indigo-300 dark:hover:border-indigo-700/60 transition-all duration-200 shadow-xs hover:shadow-sm cursor-pointer flex flex-col justify-between group"
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-bold flex items-center justify-center text-sm border border-slate-200/60 dark:border-slate-700/60">
+                              {job.logo || job.company?.[0] || 'J'}
+                            </div>
+                            <div>
+                              <h4 className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
+                                {job.title}
+                              </h4>
+                              <p className="text-xs text-slate-500 dark:text-slate-400">
+                                {job.company} · {job.location}
+                                {job.arrangement ? ` · ${job.arrangement}` : ''}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                handleToggleBookmark(e, job.id)
+                                if (rec.impressionId && !job.isSaved) {
+                                  studentService
+                                    .submitRecommendationFeedback(job.id, 'save', null, {
+                                      impressionId: rec.impressionId,
+                                      rankPosition: rec.rankPosition,
+                                      matchScore: rec.matchScore,
+                                    })
+                                    .catch(() => {})
+                                }
+                              }}
+                              disabled={bookmarkingId === job.id}
+                              className={`p-1.5 rounded-lg border transition-all cursor-pointer ${
+                                job.isSaved
+                                  ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-200 dark:border-indigo-800 text-indigo-600 dark:text-indigo-400'
+                                  : 'bg-white dark:bg-slate-800 border-slate-200/80 dark:border-slate-700 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'
+                              }`}
+                              title={job.isSaved ? 'Remove from saved' : 'Save opportunity'}
+                              aria-label={job.isSaved ? 'Remove from saved' : 'Save opportunity'}
+                            >
+                              <Bookmark
+                                className={`w-4 h-4 ${job.isSaved ? 'fill-indigo-600 dark:fill-indigo-400' : ''}`}
+                              />
+                            </button>
+
+                            {rec.impressionId && (
+                              <button
+                                type="button"
+                                onClick={(e) => handleDismissRecommendation(e, rec)}
+                                className="p-1.5 rounded-lg border border-slate-200/80 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-400 hover:text-red-500 hover:border-red-200 transition-all cursor-pointer"
+                                title="Not interested"
+                                aria-label="Not Interested"
+                              >
+                                <ThumbsDown className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
                         </div>
-                        <div>
-                          <h4 className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
-                            {job.title}
-                          </h4>
-                          <p className="text-xs text-slate-500 dark:text-slate-400">
-                            {job.company} · {job.location}
-                          </p>
-                        </div>
-                      </div>
 
-                      {/* Bookmark Icon Button */}
-                      <button
-                        type="button"
-                        onClick={(e) => handleToggleBookmark(e, job.id)}
-                        disabled={bookmarkingId === job.id}
-                        className={`p-1.5 rounded-lg border transition-all cursor-pointer ${
-                          job.isSaved
-                            ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-200 dark:border-indigo-800 text-indigo-600 dark:text-indigo-400'
-                            : 'bg-white dark:bg-slate-800 border-slate-200/80 dark:border-slate-700 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'
-                        }`}
-                        title={job.isSaved ? 'Remove from saved' : 'Save opportunity'}
-                      >
-                        <Bookmark
-                          className={`w-4 h-4 ${job.isSaved ? 'fill-indigo-600 dark:fill-indigo-400' : ''}`}
-                        />
-                      </button>
-                    </div>
-
-                    {/* Badges */}
-                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                      <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-100/60 dark:border-indigo-900/40">
-                        {job.type}
-                      </span>
-                      <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                        {job.level || 'Entry level'}
-                      </span>
-                      {job.matchScore && (
-                        <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-100/80 dark:border-emerald-900/40">
-                          {job.matchScore}% match
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Skill tags */}
-                    {job.skills && (
-                      <div className="flex flex-wrap gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                        {job.skills.map((skill) => (
-                          <span key={skill} className="bg-slate-50 dark:bg-slate-800/60 px-2 py-0.5 rounded">
-                            {skill}
+                        {/* Badges */}
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                          <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-100/60 dark:border-indigo-900/40">
+                            {job.type}
                           </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
+                          <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                            {job.level || job.experience || 'Entry level'}
+                          </span>
+                          {typeof displayScore === 'number' && (
+                            <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-100/80 dark:border-emerald-900/40">
+                              {displayScore}% match
+                            </span>
+                          )}
+                        </div>
 
-                  {/* Card Footer: Stipend and Posted Date */}
-                  <div className="flex items-center justify-between text-xs pt-4 mt-3 border-t border-slate-100 dark:border-slate-800/80">
-                    <span className="font-bold text-slate-900 dark:text-white">
-                      {job.stipend}
-                    </span>
-                    <span className="text-slate-400 text-[11px]">
-                      {job.postedDaysAgo}
-                    </span>
-                  </div>
+                        {/* Top 2-3 Recommendation Reasons */}
+                        {reasons.length > 0 && (
+                          <div className="space-y-1">
+                            {reasons.map((reason, rIdx) => (
+                              <p
+                                key={rIdx}
+                                className="text-[11px] text-slate-600 dark:text-slate-300 leading-snug"
+                              >
+                                • {reason}
+                              </p>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* Missing Skills Preview */}
+                        {missingPreview.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                            <span className="text-amber-600 dark:text-amber-400 font-semibold">
+                              Missing:
+                            </span>
+                            {missingPreview.map((ms) => (
+                              <span
+                                key={ms}
+                                className="px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200/60 dark:border-amber-800/50"
+                              >
+                                {ms}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* Skill tags */}
+                        {job.skills && (
+                          <div className="flex flex-wrap gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                            {job.skills.slice(0, 5).map((skill) => (
+                              <span key={skill} className="bg-slate-50 dark:bg-slate-800/60 px-2 py-0.5 rounded">
+                                {skill}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Card Footer */}
+                      <div className="flex items-center justify-between text-xs pt-4 mt-3 border-t border-slate-100 dark:border-slate-800/80">
+                        <span className="font-bold text-slate-900 dark:text-white">
+                          {job.stipend}
+                        </span>
+                        <span className="text-slate-400 text-[11px]">
+                          {job.postedDaysAgo || 'Active'}
+                        </span>
+                      </div>
+                    </div>
+                  )
+                })
+              ) : (
+                <div className="col-span-2">
+                  <EmptyState
+                    title="No job recommendations yet"
+                    description="Complete more details in your profile to receive precision-matched opportunities."
+                    actionLabel="Explore all opportunities"
+                    onAction={() => navigate('/student/jobs')}
+                  />
                 </div>
-              ))
-            ) : (
-              <div className="col-span-2">
-                <EmptyState
-                  title="No job recommendations yet"
-                  description="Complete more details in your profile to receive precision-matched opportunities."
-                  actionLabel="Explore all opportunities"
-                  onAction={() => navigate('/student/jobs')}
-                />
-              </div>
-            )}
+              )
+            })()}
           </div>
 
           {/* Keep Growing Learning Card */}

@@ -13,6 +13,7 @@ import {
   RefreshCw,
   X,
   AlertCircle,
+  ThumbsDown,
 } from 'lucide-react'
 import {
   Button,
@@ -25,6 +26,7 @@ import {
   SkeletonCard,
 } from '../../components/ui'
 import { jobService } from '../../services/jobService'
+import { studentService } from '../../services/studentService'
 import { useDebounce } from '../../hooks/useDebounce'
 
 export function StudentJobs() {
@@ -102,11 +104,35 @@ export function StudentJobs() {
         limit: 6,
       }
 
-      const res = await jobService.getJobs(params)
-      setJobs(res.jobs || [])
-      setPagination(res.pagination || {})
-      if (res.counts) {
-        setFacetCounts(res.counts)
+      if (sortBy === 'recommended_for_you') {
+        const recRes = await studentService.getRecommendations({
+          search: debouncedSearch.trim(),
+          location: selectedLocation,
+          type: effectiveTypes,
+          arrangement: selectedArrangements.length > 0 ? selectedArrangements.join(',') : 'all',
+          page: currentPage,
+          limit: 6,
+        })
+        const mapped = (recRes.recommendations || []).map((rec) => ({
+          ...rec.job,
+          matchScore: rec.matchScore,
+          _recMeta: {
+            impressionId: rec.impressionId,
+            rankPosition: rec.rankPosition,
+            matchScore: rec.matchScore,
+            reasons: rec.reasons || [],
+            missingSkills: rec.missingSkills || [],
+          },
+        }))
+        setJobs(mapped)
+        setPagination(recRes.pagination || {})
+      } else {
+        const res = await jobService.getJobs(params)
+        setJobs(res.jobs || [])
+        setPagination(res.pagination || {})
+        if (res.counts) {
+          setFacetCounts(res.counts)
+        }
       }
     } catch (err) {
       console.warn('Jobs fetch error, using local fallback:', err.message)
@@ -130,6 +156,45 @@ export function StudentJobs() {
       sort: sortBy,
       page: currentPage,
       limit: 6,
+    }
+
+    if (sortBy === 'recommended_for_you') {
+      studentService
+        .getRecommendations({
+          search: debouncedSearch.trim(),
+          location: selectedLocation,
+          type: effectiveTypes,
+          arrangement: selectedArrangements.length > 0 ? selectedArrangements.join(',') : 'all',
+          page: currentPage,
+          limit: 6,
+        })
+        .then((recRes) => {
+          if (isMounted) {
+            const mapped = (recRes.recommendations || []).map((rec) => ({
+              ...rec.job,
+              matchScore: rec.matchScore,
+              _recMeta: {
+                impressionId: rec.impressionId,
+                rankPosition: rec.rankPosition,
+                matchScore: rec.matchScore,
+                reasons: rec.reasons || [],
+                missingSkills: rec.missingSkills || [],
+              },
+            }))
+            setJobs(mapped)
+            setPagination(recRes.pagination || {})
+            setLoading(false)
+          }
+        })
+        .catch((err) => {
+          if (isMounted) {
+            setError(err.message || 'Unable to load personalized recommendations.')
+            setLoading(false)
+          }
+        })
+      return () => {
+        isMounted = false
+      }
     }
 
     jobService
@@ -550,6 +615,7 @@ export function StudentJobs() {
                   className="bg-white dark:bg-[#161928] border border-slate-200/80 dark:border-slate-800 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-700 dark:text-slate-200 appearance-none pr-7 cursor-pointer focus:outline-none focus:ring-1 focus:ring-indigo-500"
                 >
                   <option value="recommended">Recommended</option>
+                  <option value="recommended_for_you">Recommended for You</option>
                   <option value="recent">Most Recent</option>
                   <option value="salary_high">Highest Salary</option>
                   <option value="match">Match Score</option>
@@ -643,23 +709,73 @@ export function StudentJobs() {
                         </div>
                       </div>
 
-                      {/* Bookmark Button */}
-                      <button
-                        type="button"
-                        onClick={(e) => handleToggleBookmark(e, job.id)}
-                        disabled={savingJobId === job.id}
-                        className={`p-1.5 rounded-lg border transition-all cursor-pointer ${
-                          job.isSaved
-                            ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-200 dark:border-indigo-800 text-indigo-600 dark:text-indigo-400'
-                            : 'bg-white dark:bg-slate-800 border-slate-200/80 dark:border-slate-700 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'
-                        }`}
-                        title={job.isSaved ? 'Remove from saved' : 'Save opportunity'}
-                      >
-                        <Bookmark
-                          className={`w-4 h-4 ${job.isSaved ? 'fill-indigo-600 dark:fill-indigo-400' : ''}`}
-                        />
-                      </button>
+                      {/* Bookmark & Optional Dismiss */}
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={(e) => handleToggleBookmark(e, job.id)}
+                          disabled={savingJobId === job.id}
+                          className={`p-1.5 rounded-lg border transition-all cursor-pointer ${
+                            job.isSaved
+                              ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-200 dark:border-indigo-800 text-indigo-600 dark:text-indigo-400'
+                              : 'bg-white dark:bg-slate-800 border-slate-200/80 dark:border-slate-700 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'
+                          }`}
+                          title={job.isSaved ? 'Remove from saved' : 'Save opportunity'}
+                        >
+                          <Bookmark
+                            className={`w-4 h-4 ${job.isSaved ? 'fill-indigo-600 dark:fill-indigo-400' : ''}`}
+                          />
+                        </button>
+                        {job._recMeta?.impressionId && (
+                          <button
+                            type="button"
+                            aria-label="Not Interested"
+                            title="Not Interested"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              setJobs((prev) => prev.filter((item) => item.id !== job.id))
+                              studentService
+                                .submitRecommendationFeedback(job.id, 'dismiss', 'not_interested', {
+                                  impressionId: job._recMeta.impressionId,
+                                  rankPosition: job._recMeta.rankPosition,
+                                  matchScore: job._recMeta.matchScore,
+                                })
+                                .catch(() => {})
+                            }}
+                            className="p-1.5 rounded-lg border border-slate-200/80 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-400 hover:text-red-500 transition-all cursor-pointer"
+                          >
+                            <ThumbsDown className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
+
+                    {/* Recommendation Reason Chips & Missing Skill Preview */}
+                    {job._recMeta?.reasons?.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {job._recMeta.reasons.slice(0, 2).map((reason, idx) => (
+                          <span
+                            key={idx}
+                            className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-100 dark:border-indigo-900/50"
+                          >
+                            {reason}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {job._recMeta?.missingSkills?.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                        <span className="text-amber-600 dark:text-amber-400 font-semibold">Missing:</span>
+                        {job._recMeta.missingSkills.slice(0, 3).map((ms) => (
+                          <span
+                            key={ms}
+                            className="px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"
+                          >
+                            {ms}
+                          </span>
+                        ))}
+                      </div>
+                    )}
 
                     {/* Badges: Type, Experience, Match Score */}
                     <div className="flex flex-wrap items-center gap-1.5 pt-1">

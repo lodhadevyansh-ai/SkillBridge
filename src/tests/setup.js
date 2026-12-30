@@ -86,6 +86,14 @@ vi.mock('../services/studentService', () => ({
     toggleSaveJob: vi.fn().mockResolvedValue({ success: true }),
     getApplications: vi.fn().mockResolvedValue([]),
     getDashboardStats: vi.fn().mockResolvedValue(mockStudentDashboard.stats),
+    getRecommendations: vi.fn().mockResolvedValue({
+      recommendations: [],
+      recommendationMode: 'personalized',
+      retrievalMode: 'mongodb_fallback',
+      profileCompletionPrompt: false,
+      pagination: { page: 1, limit: 10, total: 0, totalPages: 1 },
+    }),
+    submitRecommendationFeedback: vi.fn().mockResolvedValue({ success: true }),
   },
 }))
 

@@ -5,6 +5,7 @@ import { Job } from '../models/Job.js'
 import { isDatabaseConnected } from '../config/database.js'
 import { computeMatch } from '../services/semanticMatcherService.js'
 import { initializeTaxonomyCache } from '../services/skillTaxonomyService.js'
+import { invalidateStudentRecommendationCache } from '../services/recommendationService.js'
 import { auditLogger } from '../services/auditLogger.js'
 import { asyncHandler } from '../middleware/asyncHandler.js'
 import { AppError } from '../utils/AppError.js'
@@ -128,6 +129,7 @@ export const toggleSaveJob = asyncHandler(async (req, res) => {
   }
 
   const result = await studentStore.toggleSaveJob(studentId, jobId)
+  invalidateStudentRecommendationCache(studentId)
   return res.status(200).json({
     success: true,
     data: result,
@@ -178,6 +180,7 @@ export const applyToJob = asyncHandler(async (req, res) => {
     portfolioUrl: portfolioUrl ? portfolioUrl.trim() : null,
     phone: phone ? phone.trim() : null,
   })
+  invalidateStudentRecommendationCache(studentId)
 
   auditLogger.log({
     actorId: studentId,

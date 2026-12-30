@@ -1,9 +1,12 @@
 import { z } from 'zod'
+import { DISMISS_REASONS } from '../models/RecommendationFeedback.js'
 
 export const updateProfileSchema = z.object({
   fullName: z.string().trim().min(2, 'Full name must be at least 2 characters').max(80).optional(),
   headline: z.string().max(200).optional().nullable(),
   location: z.string().max(100).optional().nullable(),
+  preferredLocation: z.string().max(100).optional().nullable(),
+  preferredWorkModes: z.array(z.string().trim().max(30)).max(5).optional(),
   phone: z.string().max(30).optional().nullable(),
   email: z.string().email().optional(),
   about: z.string().max(4000).optional().nullable(),
@@ -50,4 +53,16 @@ export const uploadResumeSchema = z.object({
   fileData: z.string().optional().nullable(),
   isDefault: z.boolean().optional(),
 })
+
+export const recommendationFeedbackSchema = z
+  .object({
+    impressionId: z.string().trim().min(4, 'impressionId is required').max(120),
+    rankPosition: z.number().int().min(1).max(500),
+    matchScore: z.number().min(0).max(100).nullable().optional(),
+    action: z.enum(['click', 'save', 'apply', 'dismiss'], {
+      errorMap: () => ({ message: 'Action must be one of: click, save, apply, dismiss.' }),
+    }),
+    reason: z.enum(DISMISS_REASONS).nullable().optional(),
+  })
+  .strict()
 

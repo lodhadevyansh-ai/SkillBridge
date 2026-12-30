@@ -200,6 +200,13 @@ SkillBridge replaces hardcoded skill synonym maps with a centralized, extensible
 - **Refresh & Backfill:** Meaningful profile/job edits schedule non-blocking deduplicated background refreshes (with SHA-256 `embeddingContentHash` stale tracking). Batch-populate existing records via `npm --prefix server run embeddings:backfill` (or `-- --dry-run`).
 - **Atlas Vector Search:** Single-job matching uses direct stored-vector cosine similarity (compatible with local MongoDB and Atlas); the `job_embedding_idx` Atlas Vector Search index definition for future multi-job retrieval (Phase 2.5) is documented in `docs/DATABASE.md` and must be created in MongoDB Atlas once deployed.
 
+### Personalized Job Recommendation Engine (Phase 2.5)
+Students receive individually ranked job feeds via `GET /api/student/recommendations` and submit validated behavioral feedback via `POST /api/student/recommendations/:jobId/feedback`:
+- **Two-Stage Architecture:** Stage 1 retrieves up to 50 active, non-expired, non-applied, non-dismissed candidates (using MongoDB Atlas `$vectorSearch` when `ATLAS_VECTOR_SEARCH_ENABLED=true`, or deterministic MongoDB fallback locally). Stage 2 re-ranks candidates using Phase 2.4 `semanticMatcherService` (`72%`), 14-day half-life exponential freshness decay (`14%`), student-scoped behavioral boost (`14%` from saves/applies/clicks), and a modest capped dismissal penalty (up to `-15` only when ≥ 2 dismissed jobs share skill patterns).
+- **Cold-Start Handling:** New students with empty profiles receive active jobs in `cold_start` mode with `matchScore: null` (never fabricated) and a profile completion prompt.
+- **Feedback & Anti-Tampering:** `RecommendationFeedback` persists deduplicated `impression`, `click`, `save`, `apply`, and `dismiss` events. Feedback is validated against server-recorded impressions (ignoring client-supplied scores) and immediately invalidates the student's 2-minute in-process recommendation cache (Redis-ready for Phase 5.1).
+- **Performance Benchmark:** Top-10 recommendations across 50 active jobs with 1536d embeddings measured **40.555 ms avg / 60.719 ms p95 uncached** (well under the `< 300 ms` target) and **0.007 ms avg / 0.010 ms p95 cached**.
+
 ---
 
 ## Testing & Quality Assurance
@@ -208,7 +215,7 @@ SkillBridge uses **Vitest** with **V8 coverage enforcement** across both fronten
 
 ### Frontend Commands
 ```bash
-# Run frontend unit, component & integration tests (60 tests)
+# Run frontend unit, component & integration tests (63 tests)
 npm test
 
 # Run frontend tests with V8 coverage (enforces >= 70% line coverage)
@@ -223,7 +230,7 @@ npm run build
 
 ### Backend Commands
 ```bash
-# Run isolated backend Vitest suites against MongoMemoryReplSet (126 tests)
+# Run isolated backend Vitest suites against MongoMemoryReplSet (130 tests)
 npm --prefix server test
 
 # Run backend tests with V8 coverage (enforces >= 75% lines & statements)

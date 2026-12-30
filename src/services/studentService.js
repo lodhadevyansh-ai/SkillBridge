@@ -61,5 +61,49 @@ export const studentService = {
       throw err
     }
   },
+
+  /**
+   * Fetches personalized ranked job recommendations for the authenticated student
+   */
+  async getRecommendations({
+    page = 1,
+    limit = 10,
+    type = 'all',
+    arrangement = 'all',
+    location = 'all',
+    search = '',
+  } = {}) {
+    const params = new URLSearchParams()
+    params.set('page', String(page))
+    params.set('limit', String(limit))
+    if (type && type !== 'all') params.set('type', type)
+    if (arrangement && arrangement !== 'all') params.set('arrangement', arrangement)
+    if (location && location !== 'all') params.set('location', location)
+    if (search && search.trim()) params.set('search', search.trim())
+
+    const response = await apiClient.get(`/student/recommendations?${params.toString()}`)
+    if (response.data && response.data.success) {
+      return response.data.data
+    }
+    throw new Error(response.data?.message || 'Failed to load recommendations')
+  },
+
+  /**
+   * Submits behavioral feedback (click, save, apply, dismiss) for a recommended job
+   */
+  async submitRecommendationFeedback(jobId, action, reason = null, metadata = {}) {
+    const payload = {
+      impressionId: metadata.impressionId,
+      rankPosition: metadata.rankPosition || 1,
+      matchScore: metadata.matchScore ?? null,
+      action,
+      ...(reason ? { reason } : {}),
+    }
+    const response = await apiClient.post(`/student/recommendations/${encodeURIComponent(jobId)}/feedback`, payload)
+    if (response.data && response.data.success) {
+      return response.data.data
+    }
+    throw new Error(response.data?.message || 'Failed to submit recommendation feedback')
+  },
 }
 
