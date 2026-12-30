@@ -13,6 +13,7 @@ import {
   EmailLog,
   RefreshToken,
   RevokedToken,
+  ResumeParseJob,
 } from '../models/index.js'
 
 export const REGISTERED_MODELS = [
@@ -27,6 +28,7 @@ export const REGISTERED_MODELS = [
   EmailLog,
   RefreshToken,
   RevokedToken,
+  ResumeParseJob,
 ]
 
 /**

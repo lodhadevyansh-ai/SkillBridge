@@ -1,6 +1,11 @@
 import { studentStore } from '../db/studentStore.js'
 import { recruiterStore } from '../db/recruiterStore.js'
 import { cloudinaryService } from '../services/cloudinaryService.js'
+import {
+  orchestrateResumeParse,
+  getParseJobForUser,
+  applyVerifiedParseJob,
+} from '../services/resumeParserService.js'
 import { asyncHandler } from '../middleware/asyncHandler.js'
 import { AppError } from '../utils/AppError.js'
 
@@ -304,4 +309,108 @@ export const getResumeAccess = asyncHandler(async (req, res) => {
   }
 
   throw new AppError('Access denied: Insufficient privileges.', 403, 'FORBIDDEN')
+})
+
+export const triggerResumeParse = asyncHandler(async (req, res) => {
+  if (!req.user?.id) {
+    throw new AppError('Authentication required.', 401, 'UNAUTHORIZED')
+  }
+  const { id: resumeId } = req.params
+  if (!resumeId || resumeId.length > 120) {
+    throw new AppError('Valid resume ID is required.', 400, 'BAD_REQUEST')
+  }
+
+  const resumes = await studentStore.getResumes(req.user.id)
+  const targetResume = resumes.find((r) => r.id === resumeId)
+  if (!targetResume) {
+    throw new AppError(
+      'Resume not found or you do not have permission to parse it.',
+      404,
+      'RESUME_NOT_FOUND'
+    )
+  }
+
+  const parseJob = await orchestrateResumeParse({
+    userId: req.user.id,
+    resume: targetResume,
+  })
+
+  return res.status(200).json({
+    success: true,
+    data: {
+      parseJobId: parseJob.id,
+      resumeId: parseJob.resumeId,
+      status: parseJob.status,
+      extractedData: parseJob.status === 'parsed' ? parseJob.extractedData : null,
+      confidenceScores: parseJob.confidenceScores,
+      warnings: parseJob.warnings || [],
+      errorMessage: parseJob.errorMessage || null,
+      createdAt: parseJob.createdAt,
+    },
+    message:
+      parseJob.status === 'parsed'
+        ? 'Resume parsed successfully. Please review and approve before updating your profile.'
+        : parseJob.errorMessage || 'Resume parsing could not extract sufficient text.',
+  })
+})
+
+export const getResumeParseResult = asyncHandler(async (req, res) => {
+  if (!req.user?.id) {
+    throw new AppError('Authentication required.', 401, 'UNAUTHORIZED')
+  }
+  const { jobId } = req.params
+  if (!jobId || jobId.length > 120) {
+    throw new AppError('Valid parse job ID is required.', 400, 'BAD_REQUEST')
+  }
+
+  const parseJob = await getParseJobForUser(req.user.id, jobId)
+  if (!parseJob) {
+    throw new AppError('Resume parse job not found.', 404, 'PARSE_JOB_NOT_FOUND')
+  }
+
+  return res.status(200).json({
+    success: true,
+    data: {
+      parseJobId: parseJob.id,
+      resumeId: parseJob.resumeId,
+      status: parseJob.status,
+      extractedData:
+        parseJob.status === 'parsed' || parseJob.status === 'verified'
+          ? parseJob.extractedData
+          : null,
+      confidenceScores: parseJob.confidenceScores,
+      warnings: parseJob.warnings || [],
+      errorMessage: parseJob.errorMessage || null,
+      verifiedAt: parseJob.verifiedAt || null,
+      createdAt: parseJob.createdAt,
+      updatedAt: parseJob.updatedAt,
+    },
+  })
+})
+
+export const applyResumeParseResult = asyncHandler(async (req, res) => {
+  if (!req.user?.id) {
+    throw new AppError('Authentication required.', 401, 'UNAUTHORIZED')
+  }
+  const { jobId } = req.params
+  if (!jobId || jobId.length > 120) {
+    throw new AppError('Valid parse job ID is required.', 400, 'BAD_REQUEST')
+  }
+
+  const result = await applyVerifiedParseJob({
+    userId: req.user.id,
+    parseJobId: jobId,
+    approvedPayload: req.body,
+  })
+
+  return res.status(200).json({
+    success: true,
+    data: {
+      profile: result.profile,
+      parseJobId: result.parseJob.id,
+      status: result.parseJob.status,
+      verifiedAt: result.parseJob.verifiedAt,
+    },
+    message: 'Approved resume information has been merged into your profile.',
+  })
 })

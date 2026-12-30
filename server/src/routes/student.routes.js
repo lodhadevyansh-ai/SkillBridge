@@ -14,12 +14,16 @@ import {
   deleteResume,
   setDefaultResume,
   getResumeAccess,
+  triggerResumeParse,
+  getResumeParseResult,
+  applyResumeParseResult,
 } from '../controllers/student.controller.js'
 import { getStudentAnalytics } from '../controllers/analytics.controller.js'
 import { authenticateToken, requireRole } from '../middleware/auth.middleware.js'
 import { validateBody } from '../middleware/validate.middleware.js'
 import { resumeUploadMiddleware } from '../middleware/upload.middleware.js'
 import { updateProfileSchema } from '../validators/student.validator.js'
+import { applyParsedProfileSchema } from '../validators/resumeParse.validator.js'
 
 const router = express.Router()
 
@@ -36,6 +40,22 @@ const resumeUploadLimiter = rateLimit({
     success: false,
     code: 'RATE_LIMIT_EXCEEDED',
     message: 'Too many resume uploads. Please wait a few minutes and try again.',
+  },
+})
+
+const resumeParseLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  validate: {
+    trustProxy: false,
+    xForwardedForHeader: false,
+  },
+  message: {
+    success: false,
+    code: 'RATE_LIMIT_EXCEEDED',
+    message: 'Too many resume parse requests. Please wait a few minutes and try again.',
   },
 })
 
@@ -402,6 +422,152 @@ router.post(
   resumeUploadLimiter,
   resumeUploadMiddleware,
   uploadResume
+)
+
+/**
+ * @openapi
+ * /api/student/resumes/parse-jobs/{jobId}:
+ *   get:
+ *     operationId: getResumeParseJob
+ *     tags: [Resumes, Students]
+ *     summary: Retrieve resume parse job status and extracted structured data
+ *     description: Returns parsing status, Zod-validated extracted resume sections, section confidence scores (0..1), and warnings for a parse job owned by the authenticated student. Returns uniform 404 if not found or owned by another user.
+ *     x-required-role: student
+ *     security:
+ *       - bearerAuth: []
+ *       - accessTokenCookie: []
+ *     parameters:
+ *       - in: path
+ *         name: jobId
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       '200':
+ *         description: Parse job retrieved.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 data: { $ref: '#/components/schemas/ResumeParseJob' }
+ *       '401':
+ *         $ref: '#/components/responses/Unauthorized'
+ *       '403':
+ *         $ref: '#/components/responses/Forbidden'
+ *       '404':
+ *         $ref: '#/components/responses/NotFound'
+ */
+router.get('/resumes/parse-jobs/:jobId', authenticateToken, requireRole('student'), getResumeParseResult)
+
+/**
+ * @openapi
+ * /api/student/resumes/parse-jobs/{jobId}/apply:
+ *   post:
+ *     operationId: applyResumeParseJob
+ *     tags: [Resumes, Students]
+ *     summary: Apply human-approved extracted resume data to StudentProfile
+ *     description: Merges only student-selected sections from a `parsed` job into `StudentProfile` without overwriting unapproved fields or creating duplicates, recalculates profile strength, and atomically marks the parse job `verified`. Rejects already-verified jobs with 409.
+ *     x-required-role: student
+ *     security:
+ *       - bearerAuth: []
+ *       - accessTokenCookie: []
+ *         csrfTokenHeader: []
+ *     parameters:
+ *       - in: path
+ *         name: jobId
+ *         required: true
+ *         schema: { type: string }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/ApplyParsedProfileRequest'
+ *     responses:
+ *       '200':
+ *         description: Approved resume fields merged into StudentProfile.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 message: { type: string }
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     profile: { $ref: '#/components/schemas/StudentProfile' }
+ *                     parseJobId: { type: string }
+ *                     status: { type: string, enum: [verified] }
+ *                     verifiedAt: { type: string, format: date-time }
+ *       '400':
+ *         $ref: '#/components/responses/BadRequest'
+ *       '401':
+ *         $ref: '#/components/responses/Unauthorized'
+ *       '403':
+ *         $ref: '#/components/responses/Forbidden'
+ *       '404':
+ *         $ref: '#/components/responses/NotFound'
+ *       '409':
+ *         $ref: '#/components/responses/Conflict'
+ */
+router.post(
+  '/resumes/parse-jobs/:jobId/apply',
+  authenticateToken,
+  requireRole('student'),
+  validateBody(applyParsedProfileSchema),
+  applyResumeParseResult
+)
+
+/**
+ * @openapi
+ * /api/student/resumes/{id}/parse:
+ *   post:
+ *     operationId: triggerStudentResumeParse
+ *     tags: [Resumes, Students]
+ *     summary: Trigger AI-powered extraction and structured parsing of an uploaded resume
+ *     description: Securely retrieves the private PDF/DOCX bytes owned by the authenticated student, extracts clean UTF-8 text, validates structured AI output with Zod, and persists a `ResumeParseJob`. Never modifies `StudentProfile` automatically.
+ *     x-required-role: student
+ *     security:
+ *       - bearerAuth: []
+ *       - accessTokenCookie: []
+ *         csrfTokenHeader: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       '200':
+ *         description: Resume parse job created and processed.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 message: { type: string }
+ *                 data: { $ref: '#/components/schemas/ResumeParseJob' }
+ *       '400':
+ *         $ref: '#/components/responses/BadRequest'
+ *       '401':
+ *         $ref: '#/components/responses/Unauthorized'
+ *       '403':
+ *         $ref: '#/components/responses/Forbidden'
+ *       '404':
+ *         $ref: '#/components/responses/NotFound'
+ *       '429':
+ *         $ref: '#/components/responses/TooManyRequests'
+ *       '502':
+ *         $ref: '#/components/responses/InternalServerError'
+ */
+router.post(
+  '/resumes/:id/parse',
+  authenticateToken,
+  requireRole('student'),
+  resumeParseLimiter,
+  triggerResumeParse
 )
 
 /**

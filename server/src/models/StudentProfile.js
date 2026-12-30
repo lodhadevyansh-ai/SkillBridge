@@ -36,6 +36,16 @@ const projectSchema = new mongoose.Schema(
   { _id: false }
 )
 
+const certificationSchema = new mongoose.Schema(
+  {
+    name: { type: String, trim: true, maxlength: 200 },
+    issuer: { type: String, trim: true, maxlength: 200, default: '' },
+    issueDate: { type: String, trim: true, maxlength: 50, default: '' },
+    credentialUrl: { type: String, trim: true, maxlength: 500, default: '' },
+  },
+  { _id: false }
+)
+
 const resumeSchema = new mongoose.Schema(
   {
     id: String,
@@ -81,6 +91,7 @@ const studentProfileSchema = new mongoose.Schema(
     education: { type: [educationSchema], default: [] },
     experience: { type: [experienceSchema], default: [] },
     projects: { type: [projectSchema], default: [] },
+    certifications: { type: [certificationSchema], default: [] },
     resumes: { type: [resumeSchema], default: [] },
     savedJobs: { type: [String], default: [] },
     profileStrength: { type: Number, default: 20 },

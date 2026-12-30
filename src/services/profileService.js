@@ -170,5 +170,63 @@ export const profileService = {
       throw err
     }
   },
+
+  /**
+   * Triggers AI-powered extraction and structured parsing of an uploaded resume.
+   */
+  async triggerResumeParse(resumeId) {
+    try {
+      const response = await apiClient.post(`/student/resumes/${resumeId}/parse`)
+      if (response.data && response.data.success) {
+        return response.data.data
+      }
+      throw new Error(response.data?.message || 'Failed to parse resume')
+    } catch (err) {
+      const message = err.response?.data?.message || err.message || 'Resume parsing failed'
+      const error = new Error(message)
+      error.status = err.response?.status
+      error.code = err.response?.data?.code
+      throw error
+    }
+  },
+
+  /**
+   * Retrieves parsing status, extracted structured data, and confidence scores for a parse job.
+   */
+  async getParseResult(parseJobId) {
+    try {
+      const response = await apiClient.get(`/student/resumes/parse-jobs/${parseJobId}`)
+      if (response.data && response.data.success) {
+        return response.data.data
+      }
+      throw new Error(response.data?.message || 'Failed to retrieve parse result')
+    } catch (err) {
+      const message = err.response?.data?.message || err.message || 'Unable to fetch parse result'
+      const error = new Error(message)
+      error.status = err.response?.status
+      throw error
+    }
+  },
+
+  /**
+   * Merges student-approved extracted resume sections into StudentProfile.
+   */
+  async applyParsedProfile(parseJobId, approvedPayload) {
+    try {
+      const response = await apiClient.post(
+        `/student/resumes/parse-jobs/${parseJobId}/apply`,
+        approvedPayload
+      )
+      if (response.data && response.data.success) {
+        return response.data.data
+      }
+      throw new Error(response.data?.message || 'Failed to apply parsed resume data')
+    } catch (err) {
+      const message = err.response?.data?.message || err.message || 'Failed to apply parsed data'
+      const error = new Error(message)
+      error.status = err.response?.status
+      throw error
+    }
+  },
 }
 

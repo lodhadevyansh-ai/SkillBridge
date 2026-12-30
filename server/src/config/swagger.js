@@ -376,6 +376,70 @@ export const swaggerDefinition = {
           isDefault: { type: 'boolean', example: true },
         },
       },
+      ResumeParseJob: {
+        type: 'object',
+        description: 'AI resume parsing job status, Zod-validated extracted data, and confidence scores.',
+        required: ['parseJobId', 'resumeId', 'status'],
+        properties: {
+          parseJobId: { type: 'string', example: 'rpj-1710000000000-ab12cd34' },
+          resumeId: { type: 'string', example: 'res-1710000000000' },
+          status: {
+            type: 'string',
+            enum: ['queued', 'processing', 'parsed', 'verified', 'failed'],
+            example: 'parsed',
+          },
+          extractedData: {
+            type: 'object',
+            nullable: true,
+            properties: {
+              personalInfo: { type: 'object', additionalProperties: true },
+              skills: { type: 'array', items: { type: 'string' } },
+              education: { type: 'array', items: { type: 'object', additionalProperties: true } },
+              experience: { type: 'array', items: { type: 'object', additionalProperties: true } },
+              projects: { type: 'array', items: { type: 'object', additionalProperties: true } },
+              certifications: { type: 'array', items: { type: 'object', additionalProperties: true } },
+            },
+          },
+          confidenceScores: {
+            type: 'object',
+            properties: {
+              skills: { type: 'number', minimum: 0, maximum: 1 },
+              education: { type: 'number', minimum: 0, maximum: 1 },
+              experience: { type: 'number', minimum: 0, maximum: 1 },
+              projects: { type: 'number', minimum: 0, maximum: 1 },
+              certifications: { type: 'number', minimum: 0, maximum: 1 },
+            },
+          },
+          warnings: { type: 'array', items: { type: 'string' } },
+          errorMessage: { type: 'string', nullable: true },
+          verifiedAt: { type: 'string', format: 'date-time', nullable: true },
+        },
+      },
+      ApplyParsedProfileRequest: {
+        type: 'object',
+        required: ['selectedSections', 'data'],
+        properties: {
+          selectedSections: {
+            type: 'array',
+            minItems: 1,
+            items: {
+              type: 'string',
+              enum: ['personalInfo', 'skills', 'education', 'experience', 'projects', 'certifications'],
+            },
+          },
+          data: {
+            type: 'object',
+            properties: {
+              personalInfo: { type: 'object', additionalProperties: true },
+              skills: { type: 'array', items: { type: 'string' } },
+              education: { type: 'array', items: { type: 'object', additionalProperties: true } },
+              experience: { type: 'array', items: { type: 'object', additionalProperties: true } },
+              projects: { type: 'array', items: { type: 'object', additionalProperties: true } },
+              certifications: { type: 'array', items: { type: 'object', additionalProperties: true } },
+            },
+          },
+        },
+      },
       StudentProfile: {
         type: 'object',
         required: ['userId'],

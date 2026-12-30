@@ -21,6 +21,19 @@ function configureCloudinary() {
   return true
 }
 
+// Bounded in-memory binary cache strictly for non-production environments without Cloudinary credentials
+const MAX_LOCAL_CACHE_ENTRIES = 50
+const localBufferCache = new Map()
+
+function cacheLocalBuffer(publicId, buffer) {
+  if (!publicId || !Buffer.isBuffer(buffer)) return
+  if (localBufferCache.size >= MAX_LOCAL_CACHE_ENTRIES) {
+    const oldestKey = localBufferCache.keys().next().value
+    localBufferCache.delete(oldestKey)
+  }
+  localBufferCache.set(publicId, Buffer.from(buffer))
+}
+
 /**
  * SkillBridge Cloudinary Storage Service
  * Uploads real binary buffers as private authenticated raw assets, generates time-limited
@@ -86,6 +99,7 @@ export const cloudinaryService = {
 
     // Non-production local/CI fallback when Cloudinary credentials are absent
     const finalPublicId = publicId || `${folder}/${Date.now()}_${crypto.randomBytes(6).toString('hex')}`
+    cacheLocalBuffer(finalPublicId, buffer)
     return {
       success: true,
       simulated: true,
@@ -94,6 +108,62 @@ export const cloudinaryService = {
       bytes: buffer.length,
       accessMode: 'authenticated',
     }
+  },
+
+  /**
+   * Securely retrieve private binary asset bytes for server-side processing (e.g., resume parsing).
+   * In production, fetches via short-lived authenticated signed Cloudinary URL.
+   * In non-production without Cloudinary credentials, reads from the bounded local upload cache.
+   */
+  async downloadBuffer(publicId, resourceType = 'raw') {
+    if (!publicId) {
+      throw new AppError('Asset public ID is required to download file.', 400, 'BAD_REQUEST')
+    }
+
+    if (configureCloudinary()) {
+      const signed = this.generateSignedDownloadUrl(publicId, 120, resourceType)
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 15000)
+      try {
+        const res = await fetch(signed.url, { signal: controller.signal })
+        if (!res.ok) {
+          throw new AppError(
+            `Failed to retrieve private resume asset from cloud storage (HTTP ${res.status}).`,
+            502,
+            'CLOUDINARY_DOWNLOAD_FAILED'
+          )
+        }
+        const arrayBuf = await res.arrayBuffer()
+        return Buffer.from(arrayBuf)
+      } catch (err) {
+        if (err instanceof AppError) throw err
+        throw new AppError(
+          'Unable to download private resume file from cloud storage.',
+          502,
+          'CLOUDINARY_DOWNLOAD_FAILED'
+        )
+      } finally {
+        clearTimeout(timer)
+      }
+    }
+
+    if (process.env.NODE_ENV === 'production') {
+      throw new AppError(
+        'Cloud file storage is not configured on the server.',
+        503,
+        'CLOUDINARY_NOT_CONFIGURED'
+      )
+    }
+
+    const cached = localBufferCache.get(publicId)
+    if (!cached) {
+      throw new AppError(
+        'Resume binary data is not available for parsing. Please re-upload the resume file.',
+        404,
+        'RESUME_BINARY_NOT_FOUND'
+      )
+    }
+    return Buffer.from(cached)
   },
 
   /**
@@ -169,6 +239,7 @@ export const cloudinaryService = {
       }
     }
 
+    localBufferCache.delete(publicId)
     return {
       success: true,
       simulated: true,

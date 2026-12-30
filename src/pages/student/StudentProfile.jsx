@@ -18,6 +18,7 @@ import {
   AlertCircle,
   RotateCcw,
   Camera,
+  Sparkles,
 } from 'lucide-react'
 
 function GithubIcon({ className = 'w-3.5 h-3.5' }) {
@@ -44,6 +45,7 @@ import {
 import { useAuth } from '../../hooks/useAuth'
 import { profileService } from '../../services/profileService'
 import { authService } from '../../services/authService'
+import { ResumeParseReviewModal } from '../../components/profile/ResumeParseReviewModal'
 
 export function StudentProfile() {
   const { user } = useAuth()
@@ -52,6 +54,11 @@ export function StudentProfile() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [uploadingResume, setUploadingResume] = useState(false)
+  const [parsingResumeId, setParsingResumeId] = useState(null)
+  const [parseModalOpen, setParseModalOpen] = useState(false)
+  const [parseResult, setParseResult] = useState(null)
+  const [applyingParse, setApplyingParse] = useState(false)
+  const [parseError, setParseError] = useState(null)
   const [resendingVerification, setResendingVerification] = useState(false)
   const [error, setError] = useState(null)
   const [toastMessage, setToastMessage] = useState(null)
@@ -270,6 +277,44 @@ export function StudentProfile() {
       await reloadProfile()
     } catch (err) {
       showToast(err.message || 'Failed to set default resume')
+    }
+  }
+
+  // Trigger AI Resume Parsing
+  const handleParseResume = async (resumeId) => {
+    if (parsingResumeId) return
+    setParsingResumeId(resumeId)
+    setParseError(null)
+    try {
+      const result = await profileService.triggerResumeParse(resumeId)
+      if (result.status === 'failed') {
+        showToast(result.errorMessage || 'Unable to extract readable text from this resume.')
+        return
+      }
+      setParseResult(result)
+      setParseModalOpen(true)
+    } catch (err) {
+      showToast(err.message || 'Failed to parse resume. Please try again.')
+    } finally {
+      setParsingResumeId(null)
+    }
+  }
+
+  // Apply Human-Approved Parsed Data
+  const handleApplyParsedProfile = async (approvedPayload) => {
+    if (applyingParse || !parseResult?.parseJobId) return
+    setApplyingParse(true)
+    setParseError(null)
+    try {
+      await profileService.applyParsedProfile(parseResult.parseJobId, approvedPayload)
+      setParseModalOpen(false)
+      setParseResult(null)
+      await reloadProfile()
+      showToast('Approved resume details merged into your profile successfully.')
+    } catch (err) {
+      setParseError(err.message || 'Failed to apply parsed resume data.')
+    } finally {
+      setApplyingParse(false)
     }
   }
 
@@ -950,6 +995,20 @@ export function StudentProfile() {
                       <Badge variant="operational">Default resume · Ready to share</Badge>
                     </div>
                   )}
+
+                  <div className="mt-2.5 pt-2 border-t border-slate-200/70 dark:border-slate-800">
+                    <button
+                      type="button"
+                      disabled={Boolean(parsingResumeId)}
+                      onClick={() => handleParseResume(resume.id)}
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:hover:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300 font-semibold text-[11px] transition-colors disabled:opacity-50 cursor-pointer"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>
+                        {parsingResumeId === resume.id ? 'Parsing Resume...' : 'Parse & Auto-Fill Profile'}
+                      </span>
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -1453,6 +1512,21 @@ export function StudentProfile() {
           </div>
         </div>
       </Modal>
+
+      <ResumeParseReviewModal
+        key={parseResult?.parseJobId || 'closed'}
+        isOpen={parseModalOpen}
+        parseResult={parseResult}
+        applying={applyingParse}
+        error={parseError}
+        onClose={() => {
+          if (!applyingParse) {
+            setParseModalOpen(false)
+            setParseError(null)
+          }
+        }}
+        onApply={handleApplyParsedProfile}
+      />
     </div>
   )
 }

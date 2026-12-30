@@ -31,6 +31,9 @@ export function calculateProfileStrength(profile) {
   } else if (profile.projects && profile.projects.length === 1) {
     score += 10
   }
+  if (profile.certifications && profile.certifications.length > 0) {
+    score += 5
+  }
   return Math.min(100, Math.max(0, score))
 }
 
@@ -75,6 +78,7 @@ export async function createDefaultProfile(studentId) {
     education: [],
     experience: [],
     projects: [],
+    certifications: [],
     resumes: [],
     savedJobs: [],
     profileStrength: 20,

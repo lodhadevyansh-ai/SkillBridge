@@ -170,6 +170,15 @@ SkillBridge provides an interactive OpenAPI 3.1 documentation interface covering
 
 ---
 
+### AI-Powered Resume Parsing (Phase 2.1)
+Students can trigger automated extraction and structured parsing on any uploaded PDF or DOCX resume (<= 5 MB) from **Student Profile -> Parse & Auto-Fill Profile**:
+- **Workflow:** `POST /api/student/resumes/:id/parse` -> `GET /api/student/resumes/parse-jobs/:jobId` -> human review & selective editing in `ResumeParseReviewModal` -> `POST /api/student/resumes/parse-jobs/:jobId/apply`.
+- **Mandatory Human-in-the-Loop:** Unverified AI output never overwrites `StudentProfile`. Approved sections merge without duplicates inside a MongoDB transaction and recalculate `profileStrength`.
+- **Limitations:** Scanned/image-only PDFs (< 50 readable characters) are detected and flagged with a warning (OCR is not enabled). Extracted text is capped at 50,000 characters and never logged.
+- **Optional AI Provider Env Vars:** Set `OPENAI_API_KEY` (or `AI_PROVIDER_API_KEY`), `AI_PROVIDER_URL`, and `AI_RESUME_PARSER_MODEL` for live LLM parsing; in non-production without an API key, a deterministic structured local parser is used.
+
+---
+
 ## Testing & Quality Assurance
 
 SkillBridge uses **Vitest** with **V8 coverage enforcement** across both frontend and backend, backed by an isolated in-memory MongoDB replica set (`MongoMemoryReplSet`) so tests never connect to production databases or mutate `server/data/*.json`.
