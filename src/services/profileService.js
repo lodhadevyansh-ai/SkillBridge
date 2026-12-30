@@ -228,5 +228,24 @@ export const profileService = {
       throw error
     }
   },
+
+  /**
+   * Verifies or rejects extracted skills on the student's profile.
+   */
+  async verifyProfileSkills(payload) {
+    try {
+      const response = await apiClient.patch('/student/profile/skills/verify', payload)
+      if (response.data && response.data.success) {
+        return response.data.data
+      }
+      throw new Error(response.data?.message || 'Failed to update skill verification')
+    } catch (err) {
+      const message =
+        err.response?.data?.message || err.message || 'Failed to update skill verification'
+      const error = new Error(message)
+      error.status = err.response?.status
+      throw error
+    }
+  },
 }
 

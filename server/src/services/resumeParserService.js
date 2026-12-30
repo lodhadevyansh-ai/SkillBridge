@@ -8,7 +8,8 @@ import {
   parsedResumeOutputSchema,
   applyParsedProfileSchema,
 } from '../validators/resumeParse.validator.js'
-import { studentStore, calculateProfileStrength } from '../db/studentStore.js'
+import { studentStore } from '../db/studentStore.js'
+import { enrichProfile } from './profileIntelligenceService.js'
 import { runInTransaction } from '../utils/withTransaction.js'
 import { AppError } from '../utils/AppError.js'
 import { logger } from '../utils/logger.js'
@@ -646,7 +647,13 @@ export async function applyVerifiedParseJob({ userId, parseJobId, approvedPayloa
   }
 
   const mergedCandidate = { ...currentProfile, ...updates }
-  updates.profileStrength = calculateProfileStrength(mergedCandidate)
+  const intelligence = enrichProfile(mergedCandidate, {
+    incomingSkills:
+      selectedSections.includes('skills') && Array.isArray(data.skills) ? data.skills : null,
+    skillSource: 'parsed',
+    skillVerified: false,
+  })
+  Object.assign(updates, intelligence)
 
   const verifiedAt = new Date()
 
@@ -679,7 +686,11 @@ export async function applyVerifiedParseJob({ userId, parseJobId, approvedPayloa
   }
 
   // Non-production local memory mode
-  const updatedProfile = await studentStore.updateProfile(userId, updates)
+  const updatedProfile = await studentStore.updateProfile(userId, updates, {
+    allowCalculatedFields: true,
+    skillSource: 'parsed',
+    skillVerified: false,
+  })
   const updatedJob = await updateParseJobRecord(parseJobId, {
     status: 'verified',
     verifiedAt: verifiedAt.toISOString(),

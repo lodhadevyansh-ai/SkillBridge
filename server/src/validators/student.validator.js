@@ -7,14 +7,41 @@ export const updateProfileSchema = z.object({
   phone: z.string().max(30).optional().nullable(),
   email: z.string().email().optional(),
   about: z.string().max(4000).optional().nullable(),
-  skills: z.array(z.string()).optional(),
-  education: z.array(z.any()).optional(),
-  experience: z.array(z.any()).optional(),
-  projects: z.array(z.any()).optional(),
+  skills: z.array(z.string()).max(80).optional(),
+  education: z.array(z.any()).max(20).optional(),
+  experience: z.array(z.any()).max(30).optional(),
+  projects: z.array(z.any()).max(30).optional(),
+  certifications: z.array(z.any()).max(30).optional(),
   github: z.string().optional().nullable(),
   linkedin: z.string().optional().nullable(),
   portfolio: z.string().optional().nullable(),
+  githubUrl: z.string().optional().nullable(),
+  linkedinUrl: z.string().optional().nullable(),
+  portfolioUrl: z.string().optional().nullable(),
+  college: z.string().max(150).optional().nullable(),
+  degree: z.string().max(150).optional().nullable(),
+  classOf: z.string().max(30).optional().nullable(),
+  openToWork: z.boolean().optional(),
 })
+
+export const verifySkillsSchema = z
+  .object({
+    action: z.enum(['verify', 'reject'], {
+      errorMap: () => ({ message: 'Action must be either "verify" or "reject".' }),
+    }),
+    skillIds: z.array(z.string().trim().min(1).max(120)).max(50).optional(),
+    canonicalNames: z.array(z.string().trim().min(1).max(100)).max(50).optional(),
+  })
+  .strict()
+  .refine(
+    (data) =>
+      (Array.isArray(data.skillIds) && data.skillIds.length > 0) ||
+      (Array.isArray(data.canonicalNames) && data.canonicalNames.length > 0),
+    {
+      message: 'Provide at least one skillId or canonicalName to verify or reject.',
+      path: ['skillIds'],
+    }
+  )
 
 export const uploadResumeSchema = z.object({
   name: z.string({ required_error: 'Resume file name is required.' }).trim().min(1, 'Resume file name is required.'),

@@ -414,3 +414,33 @@ export const applyResumeParseResult = asyncHandler(async (req, res) => {
     message: 'Approved resume information has been merged into your profile.',
   })
 })
+
+export const verifyProfileSkills = asyncHandler(async (req, res) => {
+  if (!req.user?.id) {
+    throw new AppError('Authentication required.', 401, 'UNAUTHORIZED')
+  }
+
+  const { action, skillIds, canonicalNames } = req.body
+  const updatedProfile = await studentStore.verifyProfileSkills(req.user.id, {
+    action,
+    skillIds,
+    canonicalNames,
+  })
+
+  return res.status(200).json({
+    success: true,
+    data: {
+      profile: updatedProfile,
+      normalizedSkills: updatedProfile.normalizedSkills,
+      skills: updatedProfile.skills,
+      primaryDomain: updatedProfile.primaryDomain,
+      totalExperienceMonths: updatedProfile.totalExperienceMonths,
+      profileStrength: updatedProfile.profileStrength,
+      completeness: updatedProfile.completeness,
+    },
+    message:
+      action === 'verify'
+        ? 'Skill verification status updated successfully.'
+        : 'Selected extracted skill(s) removed from your profile.',
+  })
+})

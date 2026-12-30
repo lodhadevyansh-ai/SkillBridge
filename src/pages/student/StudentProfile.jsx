@@ -46,6 +46,23 @@ import { useAuth } from '../../hooks/useAuth'
 import { profileService } from '../../services/profileService'
 import { authService } from '../../services/authService'
 import { ResumeParseReviewModal } from '../../components/profile/ResumeParseReviewModal'
+import { ProfileCompletenessCard } from '../../components/profile/ProfileCompletenessCard'
+
+function formatExperienceMonths(totalMonths) {
+  const m = Number(totalMonths || 0)
+  if (m <= 0) return 'Fresher / No logged experience yet'
+  const years = Math.floor(m / 12)
+  const rem = m % 12
+  if (years === 0) return `${rem} ${rem === 1 ? 'month' : 'months'}`
+  if (rem === 0) return `${years} ${years === 1 ? 'year' : 'years'}`
+  return `${years} ${years === 1 ? 'year' : 'years'} and ${rem} ${rem === 1 ? 'month' : 'months'}`
+}
+
+const SKILL_SOURCE_LABELS = {
+  manual: 'Manually added',
+  parsed: 'Extracted from resume',
+  project: 'Derived from project',
+}
 
 export function StudentProfile() {
   const { user } = useAuth()
@@ -59,6 +76,7 @@ export function StudentProfile() {
   const [parseResult, setParseResult] = useState(null)
   const [applyingParse, setApplyingParse] = useState(false)
   const [parseError, setParseError] = useState(null)
+  const [verifyingSkillId, setVerifyingSkillId] = useState(null)
   const [resendingVerification, setResendingVerification] = useState(false)
   const [error, setError] = useState(null)
   const [toastMessage, setToastMessage] = useState(null)
@@ -315,6 +333,30 @@ export function StudentProfile() {
       setParseError(err.message || 'Failed to apply parsed resume data.')
     } finally {
       setApplyingParse(false)
+    }
+  }
+
+  // Verify or reject an extracted skill
+  const handleVerifySkillAction = async (skill, action) => {
+    if (verifyingSkillId) return
+    const targetId = skill.id || skill.canonicalName
+    setVerifyingSkillId(targetId)
+    try {
+      await profileService.verifyProfileSkills({
+        action,
+        skillIds: skill.id ? [skill.id] : undefined,
+        canonicalNames: [skill.canonicalName],
+      })
+      await reloadProfile()
+      showToast(
+        action === 'verify'
+          ? `Verified "${skill.canonicalName}" on your profile.`
+          : `Removed "${skill.canonicalName}" from your profile.`
+      )
+    } catch (err) {
+      showToast(err.message || 'Unable to update skill verification status.')
+    } finally {
+      setVerifyingSkillId(null)
     }
   }
 
@@ -692,18 +734,79 @@ export function StudentProfile() {
               </form>
             )}
 
-            <div className="flex flex-wrap gap-2">
-              {profile.skills?.map((skill) => (
-                <Badge
-                  key={skill}
-                  variant="skill"
-                  removable
-                  onRemove={() => handleRemoveSkill(skill)}
-                >
-                  {skill}
-                </Badge>
-              ))}
-            </div>
+            {Array.isArray(profile.normalizedSkills) && profile.normalizedSkills.length > 0 ? (
+              <div className="space-y-4">
+                {Object.entries(
+                  profile.normalizedSkills.reduce((groups, sk) => {
+                    const cat = sk.category || 'Other'
+                    if (!groups[cat]) groups[cat] = []
+                    groups[cat].push(sk)
+                    return groups
+                  }, {})
+                ).map(([category, items]) => (
+                  <div key={category} className="space-y-2">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                      {category}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {items.map((sk) => (
+                        <div
+                          key={sk.id || sk.canonicalName}
+                          className={`inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl border text-xs ${
+                            sk.verified
+                              ? 'border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20'
+                              : 'border-amber-200/80 dark:border-amber-900/60 bg-amber-50/40 dark:bg-amber-950/20'
+                          }`}
+                        >
+                          <span className="font-semibold text-slate-900 dark:text-white">
+                            {sk.canonicalName}
+                          </span>
+                          <Badge variant={sk.verified ? 'success' : 'warning'}>
+                            {sk.verified ? 'Verified' : 'Needs verification'}
+                          </Badge>
+                          <span className="text-[10px] text-slate-400">
+                            {SKILL_SOURCE_LABELS[sk.source] || 'Manually added'}
+                          </span>
+                          {!sk.verified && (
+                            <span className="inline-flex items-center gap-1 ml-1">
+                              <button
+                                type="button"
+                                disabled={Boolean(verifyingSkillId)}
+                                onClick={() => handleVerifySkillAction(sk, 'verify')}
+                                className="px-1.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-semibold cursor-pointer disabled:opacity-50"
+                              >
+                                Verify
+                              </button>
+                              <button
+                                type="button"
+                                disabled={Boolean(verifyingSkillId)}
+                                onClick={() => handleVerifySkillAction(sk, 'reject')}
+                                className="px-1.5 py-0.5 rounded bg-red-100 hover:bg-red-200 text-red-700 dark:bg-red-950/60 dark:text-red-300 text-[10px] font-semibold cursor-pointer disabled:opacity-50"
+                              >
+                                Reject
+                              </button>
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {profile.skills?.map((skill) => (
+                  <Badge
+                    key={skill}
+                    variant="skill"
+                    removable
+                    onRemove={() => handleRemoveSkill(skill)}
+                  >
+                    {skill}
+                  </Badge>
+                ))}
+              </div>
+            )}
           </Card>
 
           {/* Education */}
@@ -1013,6 +1116,32 @@ export function StudentProfile() {
               ))}
             </div>
           </Card>
+
+          {/* Candidate Intelligence Summary: Primary Domain & Total Experience */}
+          <Card className="space-y-3 border-slate-200/80 dark:border-[#282D4A]">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+              Candidate Intelligence
+            </h3>
+            <div className="space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500 dark:text-slate-400">Primary Domain</span>
+                <Badge variant="operational">{profile.primaryDomain || 'Other'}</Badge>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500 dark:text-slate-400">Total Experience</span>
+                <span className="font-semibold text-slate-900 dark:text-white">
+                  {formatExperienceMonths(profile.totalExperienceMonths)}
+                </span>
+              </div>
+            </div>
+          </Card>
+
+          {/* Enriched Profile Completeness Card */}
+          <ProfileCompletenessCard
+            completeness={profile.completeness}
+            profileStrength={profile.profileStrength}
+            loading={loading}
+          />
 
           {/* Profile Strength Checklist */}
           <Card className="space-y-4 border-slate-200/80 dark:border-[#282D4A]">

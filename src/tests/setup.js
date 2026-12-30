@@ -118,6 +118,7 @@ vi.mock('../services/profileService', () => ({
     triggerResumeParse: vi.fn().mockResolvedValue({ parseJobId: 'rpj-1', status: 'parsed', extractedData: {} }),
     getParseResult: vi.fn().mockResolvedValue({ parseJobId: 'rpj-1', status: 'parsed', extractedData: {} }),
     applyParsedProfile: vi.fn().mockResolvedValue({ profile: {}, status: 'verified' }),
+    verifyProfileSkills: vi.fn().mockResolvedValue({ profile: {}, normalizedSkills: [] }),
     getSavedJobs: vi.fn().mockResolvedValue([]),
     removeSavedJob: vi.fn().mockResolvedValue({ success: true }),
     toggleSaveJob: vi.fn().mockResolvedValue({ success: true }),

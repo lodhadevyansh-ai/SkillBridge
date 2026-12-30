@@ -17,12 +17,13 @@ import {
   triggerResumeParse,
   getResumeParseResult,
   applyResumeParseResult,
+  verifyProfileSkills,
 } from '../controllers/student.controller.js'
 import { getStudentAnalytics } from '../controllers/analytics.controller.js'
 import { authenticateToken, requireRole } from '../middleware/auth.middleware.js'
 import { validateBody } from '../middleware/validate.middleware.js'
 import { resumeUploadMiddleware } from '../middleware/upload.middleware.js'
-import { updateProfileSchema } from '../validators/student.validator.js'
+import { updateProfileSchema, verifySkillsSchema } from '../validators/student.validator.js'
 import { applyParsedProfileSchema } from '../validators/resumeParse.validator.js'
 
 const router = express.Router()
@@ -339,6 +340,63 @@ router.get('/applications', authenticateToken, requireRole('student'), getStuden
 // Profile endpoints
 router.get('/profile', authenticateToken, requireRole('student'), getProfile)
 router.put('/profile', authenticateToken, requireRole('student'), validateBody(updateProfileSchema), updateProfile)
+
+/**
+ * @openapi
+ * /api/student/profile/skills/verify:
+ *   patch:
+ *     operationId: verifyStudentProfileSkills
+ *     tags: [Students]
+ *     summary: Verify or reject extracted skills on the authenticated student's profile
+ *     description: Allows a student to verify unverified parsed/project skills or reject incorrect extracted skills. Preserves manually verified skills, rejects unknown fields, and recalculates primaryDomain, profileStrength, and completeness suggestions.
+ *     x-required-role: student
+ *     security:
+ *       - bearerAuth: []
+ *       - accessTokenCookie: []
+ *         csrfTokenHeader: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/VerifySkillsRequest'
+ *     responses:
+ *       '200':
+ *         description: Skill verification updated and profile intelligence recalculated.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 message: { type: string }
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     profile: { $ref: '#/components/schemas/StudentProfile' }
+ *                     normalizedSkills:
+ *                       type: array
+ *                       items: { $ref: '#/components/schemas/NormalizedSkill' }
+ *                     primaryDomain: { type: string }
+ *                     totalExperienceMonths: { type: integer }
+ *                     profileStrength: { type: integer }
+ *                     completeness: { $ref: '#/components/schemas/ProfileCompleteness' }
+ *       '400':
+ *         $ref: '#/components/responses/BadRequest'
+ *       '401':
+ *         $ref: '#/components/responses/Unauthorized'
+ *       '403':
+ *         $ref: '#/components/responses/Forbidden'
+ *       '404':
+ *         $ref: '#/components/responses/NotFound'
+ */
+router.patch(
+  '/profile/skills/verify',
+  authenticateToken,
+  requireRole('student'),
+  validateBody(verifySkillsSchema),
+  verifyProfileSkills
+)
 
 /**
  * @openapi

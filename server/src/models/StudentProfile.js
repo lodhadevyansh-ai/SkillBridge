@@ -59,6 +59,51 @@ const resumeSchema = new mongoose.Schema(
   { _id: false }
 )
 
+const normalizedSkillSchema = new mongoose.Schema(
+  {
+    id: { type: String, required: true, trim: true },
+    skillId: { type: String, default: null },
+    rawName: { type: String, trim: true, maxlength: 100, default: '' },
+    canonicalName: { type: String, required: true, trim: true, maxlength: 100 },
+    category: {
+      type: String,
+      enum: [
+        'Frontend',
+        'Backend',
+        'Full Stack',
+        'Cloud and DevOps',
+        'Data and Analytics',
+        'AI and Machine Learning',
+        'Database',
+        'Design',
+        'Product and Management',
+        'Soft Skills',
+        'Other',
+      ],
+      default: 'Other',
+    },
+    proficiency: {
+      type: String,
+      enum: ['beginner', 'intermediate', 'advanced', 'expert', 'unknown'],
+      default: 'unknown',
+    },
+    source: {
+      type: String,
+      enum: ['manual', 'parsed', 'project'],
+      default: 'manual',
+    },
+    sources: {
+      type: [String],
+      default: ['manual'],
+    },
+    verified: {
+      type: Boolean,
+      default: false,
+    },
+  },
+  { _id: false }
+)
+
 const studentProfileSchema = new mongoose.Schema(
   {
     userId: {
@@ -88,13 +133,18 @@ const studentProfileSchema = new mongoose.Schema(
     resumeFileName: { type: String, default: null },
     resumeUpdatedAt: { type: String, default: null },
     skills: { type: [String], default: [] },
+    normalizedSkills: { type: [normalizedSkillSchema], default: [] },
     education: { type: [educationSchema], default: [] },
     experience: { type: [experienceSchema], default: [] },
     projects: { type: [projectSchema], default: [] },
     certifications: { type: [certificationSchema], default: [] },
     resumes: { type: [resumeSchema], default: [] },
     savedJobs: { type: [String], default: [] },
-    profileStrength: { type: Number, default: 20 },
+    totalExperienceMonths: { type: Number, min: 0, default: 0 },
+    primaryDomain: { type: String, default: 'Other' },
+    profileVersion: { type: Number, min: 1, default: 1 },
+    profileStrength: { type: Number, min: 0, max: 100, default: 20 },
+    completeness: { type: mongoose.Schema.Types.Mixed, default: null },
   },
   {
     timestamps: true,
@@ -106,6 +156,8 @@ const studentProfileSchema = new mongoose.Schema(
     },
   }
 )
+
+studentProfileSchema.index({ 'normalizedSkills.canonicalName': 1 })
 
 export const StudentProfile =
   mongoose.models.StudentProfile || mongoose.model('StudentProfile', studentProfileSchema)

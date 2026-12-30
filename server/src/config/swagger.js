@@ -440,6 +440,55 @@ export const swaggerDefinition = {
           },
         },
       },
+      NormalizedSkill: {
+        type: 'object',
+        required: ['id', 'canonicalName', 'category', 'source', 'verified'],
+        properties: {
+          id: { type: 'string', example: 'ns_react' },
+          skillId: { type: 'string', nullable: true },
+          rawName: { type: 'string', example: 'React.js' },
+          canonicalName: { type: 'string', example: 'React' },
+          category: { type: 'string', example: 'Frontend' },
+          proficiency: {
+            type: 'string',
+            enum: ['beginner', 'intermediate', 'advanced', 'expert', 'unknown'],
+            example: 'unknown',
+          },
+          source: { type: 'string', enum: ['manual', 'parsed', 'project'] },
+          sources: { type: 'array', items: { type: 'string', enum: ['manual', 'parsed', 'project'] } },
+          verified: { type: 'boolean', example: true },
+        },
+      },
+      ProfileCompleteness: {
+        type: 'object',
+        required: ['overallScore', 'sectionScores', 'missingSections', 'suggestions'],
+        properties: {
+          overallScore: { type: 'integer', minimum: 0, maximum: 100, example: 75 },
+          sectionScores: { type: 'object', additionalProperties: true },
+          missingSections: { type: 'array', items: { type: 'string' } },
+          suggestions: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                section: { type: 'string' },
+                message: { type: 'string' },
+                potentialScoreGain: { type: 'integer' },
+                priority: { type: 'string', enum: ['high', 'medium', 'low'] },
+              },
+            },
+          },
+        },
+      },
+      VerifySkillsRequest: {
+        type: 'object',
+        required: ['action'],
+        properties: {
+          action: { type: 'string', enum: ['verify', 'reject'] },
+          skillIds: { type: 'array', items: { type: 'string' } },
+          canonicalNames: { type: 'array', items: { type: 'string' } },
+        },
+      },
       StudentProfile: {
         type: 'object',
         required: ['userId'],

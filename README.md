@@ -177,6 +177,14 @@ Students can trigger automated extraction and structured parsing on any uploaded
 - **Limitations:** Scanned/image-only PDFs (< 50 readable characters) are detected and flagged with a warning (OCR is not enabled). Extracted text is capped at 50,000 characters and never logged.
 - **Optional AI Provider Env Vars:** Set `OPENAI_API_KEY` (or `AI_PROVIDER_API_KEY`), `AI_PROVIDER_URL`, and `AI_RESUME_PARSER_MODEL` for live LLM parsing; in non-production without an API key, a deterministic structured local parser is used.
 
+### Candidate Profile Intelligence (Phase 2.2)
+Student profiles are automatically enriched on every `PUT /api/student/profile` save and Phase 2.1 resume merge (`POST /api/student/resumes/parse-jobs/:jobId/apply`):
+- **Normalized Skills & Provenance:** `StudentProfile.normalizedSkills[]` deduplicates variants (e.g., `React.js`, `react`, `ReactJS` -> `React`), assigns a domain category, tracks multi-source provenance (`manual`, `parsed`, `project`), distinguishes `verified` vs. unverified skills, and keeps the legacy flat `skills[]` array synchronized.
+- **Skill Verification API:** `PATCH /api/student/profile/skills/verify` lets students `verify` or `reject` extracted skills with strict ownership checks and Zod validation while preserving manually verified skills.
+- **Experience & Primary Domain:** `totalExperienceMonths` computes the inclusive month union of valid experience ranges without double-counting overlaps; `primaryDomain` is deterministically inferred from weighted skill, experience, project, and education evidence (falling back to `Other` when evidence is insufficient).
+- **Enriched Profile Completeness:** `completeness` (`overallScore` 0–100, `sectionScores`, `missingSections`, `suggestions` with `+potentialScoreGain`) powers `ProfileCompletenessCard` on the Student Profile page. All calculated fields are server-derived and strip client-injected overrides.
+- **Phase 2.3 Compatibility Adapter:** Because Phase 2.3 (MongoDB-backed `Skill` taxonomy & autocomplete) is not yet implemented, `profileIntelligenceService.js` uses a pluggable taxonomy adapter over `server/src/utils/skillMatcher.js` designed for drop-in replacement once Phase 2.3 is added.
+
 ---
 
 ## Testing & Quality Assurance
@@ -185,7 +193,7 @@ SkillBridge uses **Vitest** with **V8 coverage enforcement** across both fronten
 
 ### Frontend Commands
 ```bash
-# Run frontend unit, component & integration tests (52 tests)
+# Run frontend unit, component & integration tests (56 tests)
 npm test
 
 # Run frontend tests with V8 coverage (enforces >= 70% line coverage)
@@ -200,7 +208,7 @@ npm run build
 
 ### Backend Commands
 ```bash
-# Run isolated backend Vitest suites against MongoMemoryReplSet (87 tests)
+# Run isolated backend Vitest suites against MongoMemoryReplSet (112 tests)
 npm --prefix server test
 
 # Run backend tests with V8 coverage (enforces >= 75% lines & statements)

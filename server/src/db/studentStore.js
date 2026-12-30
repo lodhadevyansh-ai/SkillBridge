@@ -17,6 +17,10 @@ import { userStore } from './userStore.js'
 import { recruiterStore } from './recruiterStore.js'
 import { notificationStore } from './notificationStore.js'
 import { emailService } from '../services/emailService.js'
+import {
+  enrichProfile,
+  applySkillVerification,
+} from '../services/profileIntelligenceService.js'
 
 export function calculateProfileStrength(profile) {
   if (!profile) return 0
@@ -75,13 +79,18 @@ export async function createDefaultProfile(studentId) {
     resumeFileName: null,
     resumeUpdatedAt: null,
     skills: [],
+    normalizedSkills: [],
     education: [],
     experience: [],
     projects: [],
     certifications: [],
     resumes: [],
     savedJobs: [],
+    totalExperienceMonths: 0,
+    primaryDomain: 'Other',
+    profileVersion: 1,
     profileStrength: 20,
+    completeness: null,
   }
 }
 
@@ -948,20 +957,37 @@ export const studentStore = {
     return profile
   },
 
-  async updateProfile(studentId, updates = {}) {
+  async updateProfile(studentId, updates = {}, options = {}) {
     assertProductionDatabase()
     if (!studentId) {
       throw new AppError('Authentication required', 401, 'UNAUTHORIZED')
+    }
+
+    // Never trust client-provided calculated intelligence fields
+    const sanitizedUpdates = { ...updates }
+    if (!options.allowCalculatedFields) {
+      delete sanitizedUpdates.totalExperienceMonths
+      delete sanitizedUpdates.primaryDomain
+      delete sanitizedUpdates.profileStrength
+      delete sanitizedUpdates.profileVersion
+      delete sanitizedUpdates.completeness
+      delete sanitizedUpdates.normalizedSkills
     }
 
     if (isDatabaseConnected()) {
       const current = await this.getProfile(studentId)
       const merged = {
         ...current,
-        ...updates,
+        ...sanitizedUpdates,
         userId: studentId,
       }
-      merged.profileStrength = calculateProfileStrength(merged)
+      const intelligence = enrichProfile(merged, {
+        incomingSkills: Array.isArray(sanitizedUpdates.skills) ? sanitizedUpdates.skills : null,
+        skillSource: options.skillSource || 'manual',
+        skillVerified: options.skillVerified ?? true,
+      })
+      Object.assign(merged, intelligence)
+
       const doc = await StudentProfile.findOneAndUpdate(
         { userId: studentId },
         { $set: merged },
@@ -973,10 +999,64 @@ export const studentStore = {
     const current = memoryData.profiles[studentId] || (await createDefaultProfile(studentId))
     const updated = {
       ...current,
-      ...updates,
+      ...sanitizedUpdates,
       updatedAt: new Date().toISOString(),
     }
-    updated.profileStrength = calculateProfileStrength(updated)
+    const intelligence = enrichProfile(updated, {
+      incomingSkills: Array.isArray(sanitizedUpdates.skills) ? sanitizedUpdates.skills : null,
+      skillSource: options.skillSource || 'manual',
+      skillVerified: options.skillVerified ?? true,
+    })
+    Object.assign(updated, intelligence)
+    memoryData.profiles[studentId] = updated
+    return updated
+  },
+
+  async verifyProfileSkills(studentId, { action, skillIds = [], canonicalNames = [] }) {
+    assertProductionDatabase()
+    if (!studentId) {
+      throw new AppError('Authentication required', 401, 'UNAUTHORIZED')
+    }
+
+    const current = await this.getProfile(studentId)
+    const verificationResult = applySkillVerification(current, {
+      action,
+      skillIds,
+      canonicalNames,
+    })
+
+    if (verificationResult.matchedCount === 0) {
+      throw new AppError(
+        'No matching skill was found on your profile to verify or reject.',
+        404,
+        'SKILL_NOT_FOUND'
+      )
+    }
+
+    const intelligenceFields = {
+      skills: verificationResult.skills,
+      normalizedSkills: verificationResult.normalizedSkills,
+      totalExperienceMonths: verificationResult.totalExperienceMonths,
+      primaryDomain: verificationResult.primaryDomain,
+      profileStrength: verificationResult.profileStrength,
+      completeness: verificationResult.completeness,
+      profileVersion: verificationResult.profileVersion,
+    }
+
+    if (isDatabaseConnected()) {
+      const updated = await StudentProfile.findOneAndUpdate(
+        { userId: studentId },
+        { $set: intelligenceFields },
+        { upsert: true, new: true }
+      ).lean()
+      return updated
+    }
+
+    const updated = {
+      ...current,
+      ...intelligenceFields,
+      updatedAt: new Date().toISOString(),
+    }
     memoryData.profiles[studentId] = updated
     return updated
   },
