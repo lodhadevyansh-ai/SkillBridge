@@ -278,6 +278,22 @@ export const jobService = {
   },
 
   /**
+   * Retrieves 4-factor Hybrid Semantic Match analysis for a specific job
+   */
+  async getJobSkillMatch(id) {
+    try {
+      const response = await apiClient.get(`/jobs/${id}/skill-match`)
+      if (response.data && response.data.success) {
+        return response.data.data
+      }
+      throw new Error(response.data?.message || 'Failed to compute job compatibility')
+    } catch (err) {
+      console.error('Error fetching job skill match:', err)
+      throw err
+    }
+  },
+
+  /**
    * Retrieves application status for current student on this job
    */
   async getApplicationStatus(id) {

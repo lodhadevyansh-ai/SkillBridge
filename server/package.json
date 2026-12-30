@@ -9,6 +9,7 @@
     "dev": "node --watch server.js",
     "db:migrate": "node src/db/migrateToMongo.js",
     "db:seed-skills": "node src/db/seedSkills.js",
+    "embeddings:backfill": "node src/scripts/backfillEmbeddings.js",
     "db:indexes": "node src/scripts/syncIndexes.js",
     "db:indexes:dry-run": "node src/scripts/verifyIndexesDryRun.js",
     "docs:validate": "node src/scripts/validateOpenApi.js",

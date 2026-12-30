@@ -1,6 +1,7 @@
 import { studentStore } from '../db/studentStore.js'
 import { recruiterStore } from '../db/recruiterStore.js'
 import { cloudinaryService } from '../services/cloudinaryService.js'
+import { scheduleStudentEmbeddingRefresh } from '../services/embeddingService.js'
 import {
   orchestrateResumeParse,
   getParseJobForUser,
@@ -132,6 +133,7 @@ export const updateProfile = asyncHandler(async (req, res) => {
   }
 
   const updated = await studentStore.updateProfile(req.user.id, updates)
+  scheduleStudentEmbeddingRefresh(req.user.id, updates)
   return res.status(200).json({
     success: true,
     data: updated,
@@ -402,6 +404,7 @@ export const applyResumeParseResult = asyncHandler(async (req, res) => {
     parseJobId: jobId,
     approvedPayload: req.body,
   })
+  scheduleStudentEmbeddingRefresh(req.user.id)
 
   return res.status(200).json({
     success: true,
@@ -426,6 +429,7 @@ export const verifyProfileSkills = asyncHandler(async (req, res) => {
     skillIds,
     canonicalNames,
   })
+  scheduleStudentEmbeddingRefresh(req.user.id, { skills: true })
 
   return res.status(200).json({
     success: true,

@@ -125,8 +125,8 @@ router.get('/:id', optionalAuth, getJobById)
  *   get:
  *     operationId: getJobSkillMatch
  *     tags: [Jobs]
- *     summary: Compute skill-match analysis between candidate and job
- *     description: Compares normalized student skills against job skill requirements and returns match percentage, matching skills, missing skills, and improvement suggestions.
+ *     summary: Compute 4-factor Hybrid Semantic Match analysis between candidate and job
+ *     description: Evaluates dense vector cosine similarity (40%), Skill Taxonomy proximity overlap (35%), experience/education fit (15%), and location/work-mode compatibility (10%). Automatically degrades to renormalized fallback weights when embeddings are unavailable, stale, or incompatible. Raw embedding vectors are never exposed.
  *     x-required-role: public
  *     security:
  *       - {}
@@ -139,14 +139,14 @@ router.get('/:id', optionalAuth, getJobById)
  *         schema: { type: string }
  *     responses:
  *       '200':
- *         description: Skill match analysis computed.
+ *         description: Hybrid semantic match analysis computed.
  *         content:
  *           application/json:
  *             schema:
  *               type: object
  *               properties:
  *                 success: { type: boolean, example: true }
- *                 skillMatch: { type: object, additionalProperties: true }
+ *                 data: { $ref: '#/components/schemas/SemanticMatchResponse' }
  *       '404':
  *         $ref: '#/components/responses/NotFound'
  */

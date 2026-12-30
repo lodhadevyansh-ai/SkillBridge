@@ -115,3 +115,41 @@ npx vitest run tests/phase1_3.test.js
 # Run complete backend regression & Vitest suite
 npm test
 ```
+
+
+---
+
+## MongoDB Atlas Vector Search (`job_embedding_idx` — Phase 2.4)
+
+> **Status:** Documented for MongoDB Atlas deployment (**not yet deployed** on local/CI MongoDB instances). Single-job matching (`GET /api/jobs/:id/skill-match`) uses direct stored-vector cosine similarity and works identically on local MongoDB, `MongoMemoryReplSet`, and Atlas.
+
+When deploying to MongoDB Atlas (required for Phase 2.5 multi-job `$vectorSearch` retrieval), create a Vector Search index named **`job_embedding_idx`** on the `jobs` collection matching your configured embedding model dimensions (`1536` for OpenAI `text-embedding-3-small`, or `768` for Gemini `text-embedding-004`):
+
+```json
+{
+  "name": "job_embedding_idx",
+  "type": "vectorSearch",
+  "definition": {
+    "fields": [
+      {
+        "type": "vector",
+        "path": "jobEmbedding",
+        "numDimensions": 1536,
+        "similarity": "cosine"
+      },
+      {
+        "type": "filter",
+        "path": "status"
+      },
+      {
+        "type": "filter",
+        "path": "arrangement"
+      },
+      {
+        "type": "filter",
+        "path": "type"
+      }
+    ]
+  }
+}
+```

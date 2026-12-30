@@ -832,6 +832,34 @@ export const swaggerDefinition = {
           targetSkillId: { type: 'string', description: 'ID or slug of the active canonical skill to keep.' },
         },
       },
+      SemanticMatchResponse: {
+        type: 'object',
+        properties: {
+          overallScore: { type: 'number', minimum: 0, maximum: 100, example: 85 },
+          matchScore: { type: 'number', minimum: 0, maximum: 100, example: 85 },
+          matchLevel: { type: 'string', example: 'High Compatibility' },
+          matchingMode: { type: 'string', enum: ['hybrid', 'fallback'], example: 'hybrid' },
+          semanticAvailable: { type: 'boolean', example: true },
+          fallbackReason: { type: ['string', 'null'], example: null },
+          breakdown: {
+            type: 'object',
+            properties: {
+              semantic: { type: ['number', 'null'], minimum: 0, maximum: 100, example: 88 },
+              skills: { type: 'number', minimum: 0, maximum: 100, example: 90 },
+              experienceEducation: { type: 'number', minimum: 0, maximum: 100, example: 75 },
+              locationMode: { type: 'number', minimum: 0, maximum: 100, example: 100 },
+            },
+          },
+          matchedSkills: { type: 'array', items: { type: 'object', additionalProperties: true } },
+          matchingSkills: { type: 'array', items: { type: 'string' } },
+          missingSkills: { type: 'array', items: { type: 'string' } },
+          strengths: { type: 'array', items: { type: 'string' } },
+          considerations: { type: 'array', items: { type: 'string' } },
+          reasons: { type: 'array', items: { type: 'string' } },
+          suggestedImprovements: { type: 'array', items: { type: 'object', additionalProperties: true } },
+          disclaimer: { type: 'string' },
+        },
+      },
     },
     responses: {
       BadRequest: {

@@ -1,6 +1,9 @@
 import { jobStore } from '../db/jobStore.js'
 import { studentStore } from '../db/studentStore.js'
-import { calculateSkillMatch } from '../utils/skillMatcher.js'
+import { StudentProfile } from '../models/StudentProfile.js'
+import { Job } from '../models/Job.js'
+import { isDatabaseConnected } from '../config/database.js'
+import { computeMatch } from '../services/semanticMatcherService.js'
 import { initializeTaxonomyCache } from '../services/skillTaxonomyService.js'
 import { auditLogger } from '../services/auditLogger.js'
 import { asyncHandler } from '../middleware/asyncHandler.js'
@@ -41,6 +44,35 @@ export const getJobs = asyncHandler(async (req, res) => {
   })
 })
 
+async function loadMatchInputs(studentId, jobId, existingJob = null) {
+  await initializeTaxonomyCache()
+
+  let jobForMatch = existingJob
+  let studentProfile = null
+
+  if (isDatabaseConnected()) {
+    const [jobDoc, profileDoc] = await Promise.all([
+      Job.findOne({ id: jobId }).select('+jobEmbedding').lean(),
+      studentId
+        ? StudentProfile.findOne({ userId: studentId }).select('+profileEmbedding').lean()
+        : Promise.resolve(null),
+    ])
+    if (jobDoc) {
+      jobForMatch = { ...(existingJob || {}), ...jobDoc }
+    }
+    studentProfile = profileDoc
+  }
+
+  if (!studentProfile && studentId) {
+    studentProfile = await studentStore.getProfile(studentId)
+  }
+
+  return {
+    studentProfile: studentProfile || {},
+    jobForMatch,
+  }
+}
+
 export const getJobById = asyncHandler(async (req, res) => {
   const studentId = req.user?.id || null
   const { id } = req.params
@@ -50,24 +82,15 @@ export const getJobById = asyncHandler(async (req, res) => {
     throw new AppError(`Opportunity with ID '${id}' was not found.`, 404, 'RESOURCE_NOT_FOUND')
   }
 
-  // Attach skill match calculation if profile exists or default profile
+  // Attach hybrid semantic match analysis (never exposes raw embeddings)
   try {
-    await initializeTaxonomyCache()
-    await initializeTaxonomyCache()
-  const profile = await studentStore.getProfile(studentId)
-    const profileSkills = profile?.skills || [
-      'Figma',
-      'UI/UX Design',
-      'User Research',
-      'Prototyping',
-      'Design Systems',
-      'HTML/CSS',
-    ]
-    const jobSkills = job.skills && job.skills.length > 0 ? job.skills : job.tags || []
-    job.skillMatch = calculateSkillMatch(profileSkills, jobSkills)
+    const { studentProfile, jobForMatch } = await loadMatchInputs(studentId, id, job)
+    job.skillMatch = computeMatch(studentProfile, jobForMatch || job)
   } catch (e) {
     console.warn('Could not compute skill match for job:', e.message)
   }
+
+  delete job.jobEmbedding
 
   return res.status(200).json({
     success: true,
@@ -84,18 +107,8 @@ export const getJobSkillMatch = asyncHandler(async (req, res) => {
     throw new AppError(`Opportunity with ID '${id}' was not found.`, 404, 'RESOURCE_NOT_FOUND')
   }
 
-  await initializeTaxonomyCache()
-  const profile = await studentStore.getProfile(studentId)
-  const profileSkills = profile?.skills || [
-    'Figma',
-    'UI/UX Design',
-    'User Research',
-    'Prototyping',
-    'Design Systems',
-    'HTML/CSS',
-  ]
-  const jobSkills = job.skills && job.skills.length > 0 ? job.skills : job.tags || []
-  const skillMatch = calculateSkillMatch(profileSkills, jobSkills)
+  const { studentProfile, jobForMatch } = await loadMatchInputs(studentId, id, job)
+  const skillMatch = computeMatch(studentProfile, jobForMatch || job)
 
   return res.status(200).json({
     success: true,

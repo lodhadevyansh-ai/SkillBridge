@@ -50,6 +50,13 @@ export const envSchema = z
     HEALTH_MAX_HEAP_MB: z.coerce.number().int().min(64).max(16384).default(512),
     INITIAL_ADMIN_EMAIL: optionalTrimmedString,
     INITIAL_ADMIN_PASSWORD: optionalTrimmedString,
+    // Optional AI / Embedding provider configuration (Phase 2.1 & 2.4)
+    EMBEDDING_PROVIDER: z.enum(['openai', 'gemini', 'auto', 'none', '']).optional().default('auto'),
+    EMBEDDING_MODEL: optionalTrimmedString,
+    OPENAI_API_KEY: optionalTrimmedString,
+    GEMINI_API_KEY: optionalTrimmedString,
+    GOOGLE_AI_API_KEY: optionalTrimmedString,
+    AI_PROVIDER_API_KEY: optionalTrimmedString,
   })
   .superRefine((data, ctx) => {
     const isProd = data.NODE_ENV === 'production'

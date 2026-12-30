@@ -192,6 +192,14 @@ SkillBridge replaces hardcoded skill synonym maps with a centralized, extensible
 - **APIs:** Authenticated `GET /api/skills/search?q=&category=&page=&limit=` (sub-30ms server-side warm-cache benchmark: **1.547 ms avg / 4.769 ms p95** across 520 skills and 1,083 aliases), plus admin-only `GET /api/admin/skills`, `POST /api/admin/skills`, `PUT /api/admin/skills/:id`, and transactional `POST /api/admin/skills/merge` (preserves historical `StudentProfile` references, deactivates source skill, refreshes cache, and logs `AuditLog`).
 - **Frontend Integration:** Reusable accessible `SkillAutocompleteInput` integrated into `StudentProfile` and `RecruiterJobCreate`, plus the `AdminSkills` governance console at `/admin/skills`.
 
+### Semantic Job Matching (Phase 2.4)
+`GET /api/jobs/:id/skill-match` (and `GET /api/jobs/:id` enrichment) computes a transparent 4-factor **Hybrid Semantic Match**:
+- **Formula (Hybrid Mode):** `Overall = (Semantic Vector Similarity × 40%) + (Taxonomy Skills × 35%) + (Experience & Education × 15%) + (Location & Work Mode × 10%)`.
+- **Graceful Fallback Mode:** When embeddings are missing, stale, or model/dimension-incompatible, Semantic Fit reports `null` (`Unavailable (fallback)`) and the remaining three factors renormalize proportionally (`58.3%` skills / `25.0%` exp & edu / `16.7%` location & mode) without fabricating vectors.
+- **Embedding Providers & Privacy:** Supports OpenAI `text-embedding-3-small` (1536d via `OPENAI_API_KEY`) or Gemini `text-embedding-004` (768d via `GEMINI_API_KEY`), controlled by `EMBEDDING_PROVIDER=auto|openai|gemini|none`. Stored vectors use `select: false` and `toJSON` stripping so raw embeddings are never returned in API responses; canonical text builders exclude emails, phones, tokens, and password hashes.
+- **Refresh & Backfill:** Meaningful profile/job edits schedule non-blocking deduplicated background refreshes (with SHA-256 `embeddingContentHash` stale tracking). Batch-populate existing records via `npm --prefix server run embeddings:backfill` (or `-- --dry-run`).
+- **Atlas Vector Search:** Single-job matching uses direct stored-vector cosine similarity (compatible with local MongoDB and Atlas); the `job_embedding_idx` Atlas Vector Search index definition for future multi-job retrieval (Phase 2.5) is documented in `docs/DATABASE.md` and must be created in MongoDB Atlas once deployed.
+
 ---
 
 ## Testing & Quality Assurance
@@ -200,7 +208,7 @@ SkillBridge uses **Vitest** with **V8 coverage enforcement** across both fronten
 
 ### Frontend Commands
 ```bash
-# Run frontend unit, component & integration tests (58 tests)
+# Run frontend unit, component & integration tests (60 tests)
 npm test
 
 # Run frontend tests with V8 coverage (enforces >= 70% line coverage)
@@ -215,7 +223,7 @@ npm run build
 
 ### Backend Commands
 ```bash
-# Run isolated backend Vitest suites against MongoMemoryReplSet (120 tests)
+# Run isolated backend Vitest suites against MongoMemoryReplSet (126 tests)
 npm --prefix server test
 
 # Run backend tests with V8 coverage (enforces >= 75% lines & statements)

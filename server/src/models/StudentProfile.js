@@ -164,12 +164,34 @@ const studentProfileSchema = new mongoose.Schema(
     profileVersion: { type: Number, min: 1, default: 1 },
     profileStrength: { type: Number, min: 0, max: 100, default: 20 },
     completeness: { type: mongoose.Schema.Types.Mixed, default: null },
+    // Optional student job-search preferences for location/work-mode fit
+    preferredLocation: { type: String, trim: true, default: '' },
+    preferredWorkModes: {
+      type: [String],
+      default: [],
+    },
+    // Phase 2.4 Semantic Matching Vector Embedding (never exposed in default queries or JSON)
+    profileEmbedding: {
+      type: [Number],
+      select: false,
+      default: undefined,
+    },
+    embeddingModel: { type: String, default: null },
+    embeddingDimensions: { type: Number, default: null },
+    embeddingContentHash: { type: String, default: null },
+    embeddingStatus: {
+      type: String,
+      enum: ['pending', 'fresh', 'stale', 'failed'],
+      default: 'pending',
+    },
+    embeddingUpdatedAt: { type: Date, default: null },
   },
   {
     timestamps: true,
     toJSON: {
       transform(doc, ret) {
         delete ret.__v
+        delete ret.profileEmbedding
         return ret
       },
     },

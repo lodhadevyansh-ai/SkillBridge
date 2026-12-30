@@ -70,6 +70,15 @@ const jobSchema = new mongoose.Schema(
       default: [],
       index: true,
     },
+    preferredSkills: {
+      type: [String],
+      default: [],
+    },
+    educationRequirement: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     applicantsCount: {
       type: Number,
       default: 0,
@@ -95,12 +104,28 @@ const jobSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    // Phase 2.4 Semantic Matching Vector Embedding (never exposed in default queries or JSON)
+    jobEmbedding: {
+      type: [Number],
+      select: false,
+      default: undefined,
+    },
+    embeddingModel: { type: String, default: null },
+    embeddingDimensions: { type: Number, default: null },
+    embeddingContentHash: { type: String, default: null },
+    embeddingStatus: {
+      type: String,
+      enum: ['pending', 'fresh', 'stale', 'failed'],
+      default: 'pending',
+    },
+    embeddingUpdatedAt: { type: Date, default: null },
   },
   {
     timestamps: true,
     toJSON: {
       transform(doc, ret) {
         delete ret.__v
+        delete ret.jobEmbedding
         return ret
       },
     },

@@ -1,5 +1,6 @@
 import { recruiterStore } from '../db/recruiterStore.js'
 import { auditLogger } from '../services/auditLogger.js'
+import { scheduleJobEmbeddingRefresh } from '../services/embeddingService.js'
 import { asyncHandler } from '../middleware/asyncHandler.js'
 import { AppError } from '../utils/AppError.js'
 
@@ -121,6 +122,7 @@ export const createJob = asyncHandler(async (req, res) => {
   }
 
   const newJob = await recruiterStore.createJob(recruiterId, req.body)
+  scheduleJobEmbeddingRefresh(newJob.id, req.body)
 
   auditLogger.log({
     actorId: recruiterId,
@@ -153,6 +155,7 @@ export const updateJob = asyncHandler(async (req, res) => {
   }
 
   const updatedJob = await recruiterStore.updateJob(recruiterId, jobId, req.body)
+  scheduleJobEmbeddingRefresh(jobId, req.body)
 
   auditLogger.log({
     actorId: recruiterId,
