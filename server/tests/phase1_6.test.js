@@ -1,7 +1,9 @@
-import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest'
 import fs from 'fs'
+import os from 'os'
 import path from 'path'
 import { fileURLToPath } from 'url'
+import mongoose from 'mongoose'
 import request from 'supertest'
 import app from '../src/app.js'
 import { validateEnv } from '../src/config/env.js'
@@ -114,7 +116,7 @@ describe('Phase 1.6 — Production Deployment Hardening, Health/Readiness & Smok
   // B & C. Deep Liveness (/api/health) & Readiness (/api/health/ready)
   // --------------------------------------------------------------------------
   describe('Deep Liveness & Readiness Probes', () => {
-    it('GET /api/health returns 200 with live MongoDB ping latency and zero leaked secrets', async () => {
+    it('GET /api/health returns 200 with live MongoDB ping latency and never exposes sensitive values', async () => {
       const res = await request(app).get('/api/health')
 
       expect(res.status).toBe(200)
@@ -123,50 +125,93 @@ describe('Phase 1.6 — Production Deployment Hardening, Health/Readiness & Smok
       expect(res.body.database).toBe('connected')
       expect(typeof res.body.databaseLatencyMs).toBe('number')
       expect(res.body.timestamp).toBeTruthy()
-      expect(JSON.stringify(res.body)).not.toContain('mongodb://')
-      expect(JSON.stringify(res.body)).not.toContain('JWT_SECRET')
+      const serialized = JSON.stringify(res.body)
+      expect(serialized).not.toContain('mongodb://')
+      expect(serialized).not.toContain('mongodb+srv://')
+      expect(serialized).not.toContain(process.env.JWT_SECRET || 'JWT_SECRET')
     })
 
-    it('GET /api/health/ready returns 200 when DB, memory, and dist/index.html are healthy', async () => {
-      const res = await request(app).get('/api/health/ready')
+    it('GET /api/health returns 200 even when MongoDB is temporarily unavailable (liveness vs readiness)', async () => {
+      try {
+        await disconnectTestDatabase()
+        process.env.NODE_ENV = 'production'
 
-      expect(res.status).toBe(200)
-      expect(res.body.status).toBe('ready')
-      expect(res.body.checks.database.status).toBe('ok')
-      expect(typeof res.body.checks.database.latencyMs).toBe('number')
-      expect(res.body.checks.memory.status).toBe('ok')
-      expect(res.body.checks.frontendBundle.status).toBe('ok')
+        const healthRes = await request(app).get('/api/health')
+        expect(healthRes.status).toBe(200)
+        expect(healthRes.body.success).toBe(true)
+        expect(healthRes.body.status).toBe('healthy')
+        expect(healthRes.body.database).not.toBe('connected')
+
+        // Readiness MUST return 503 when MongoDB is unavailable
+        const readyRes = await request(app).get('/api/health/ready')
+        expect(readyRes.status).toBe(503)
+        expect(readyRes.body.status).toBe('not_ready')
+        expect(readyRes.body.checks.database.status).toBe('error')
+      } finally {
+        process.env.NODE_ENV = 'test'
+        await connectTestDatabase('phase16_suite')
+      }
     })
 
-    it('GET /api/health/ready returns 503 when frontend bundle is missing or memory exceeds threshold', async () => {
+    it('GET /api/health/ready returns 200 when MongoDB is connected and all readiness checks pass', async () => {
+      // Non-production backend-only environment (no dist/ required)
+      const devReadyRes = await request(app).get('/api/health/ready')
+      expect(devReadyRes.status).toBe(200)
+      expect(devReadyRes.body.status).toBe('ready')
+      expect(devReadyRes.body.checks.database.status).toBe('ok')
+      expect(typeof devReadyRes.body.checks.database.latencyMs).toBe('number')
+      expect(devReadyRes.body.checks.memory.status).toBe('ok')
+      expect(devReadyRes.body.checks.frontendBundle.status).toBe('ok')
+
+      // Production mode with an actual compiled index.html artifact
+      const tempDist = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-dist-'))
+      try {
+        fs.writeFileSync(path.join(tempDist, 'index.html'), '<!doctype html><div id="root"></div>')
+        process.env.NODE_ENV = 'production'
+        process.env.CLIENT_DIST_PATH = tempDist
+
+        const prodReadyRes = await request(app).get('/api/health/ready')
+        expect(prodReadyRes.status).toBe(200)
+        expect(prodReadyRes.body.status).toBe('ready')
+        expect(prodReadyRes.body.checks.frontendBundle).toEqual({ status: 'ok', present: true })
+        const serialized = JSON.stringify(prodReadyRes.body)
+        expect(serialized).not.toContain('mongodb://')
+        expect(serialized).not.toContain(process.env.JWT_SECRET || 'JWT_SECRET')
+      } finally {
+        fs.rmSync(tempDist, { recursive: true, force: true })
+      }
+    })
+
+    it('GET /api/health/ready handles database ping errors gracefully without crashing and returns 503', async () => {
+      const adminMock = {
+        ping: vi.fn().mockRejectedValue(new Error('Simulated MongoDB network timeout')),
+      }
+      const adminSpy = vi.spyOn(mongoose.connection.db, 'admin').mockReturnValue(adminMock)
+      try {
+        const res = await request(app).get('/api/health/ready')
+        expect(res.status).toBe(503)
+        expect(res.body.status).toBe('not_ready')
+        expect(res.body.checks.database.status).toBe('error')
+        expect(res.body.checks.database.reason).toBe('ping_failed')
+      } finally {
+        adminSpy.mockRestore()
+      }
+    })
+
+    it('GET /api/health/ready returns 503 when production frontend bundle is missing or memory exceeds threshold', async () => {
+      process.env.NODE_ENV = 'production'
       process.env.CLIENT_DIST_PATH = path.join(REPO_ROOT, 'non_existent_dist_dir_for_test')
       const missingBundle = await request(app).get('/api/health/ready')
       expect(missingBundle.status).toBe(503)
       expect(missingBundle.body.status).toBe('not_ready')
       expect(missingBundle.body.checks.frontendBundle.status).toBe('error')
 
+      process.env.NODE_ENV = 'test'
       delete process.env.CLIENT_DIST_PATH
       process.env.HEALTH_MAX_HEAP_MB = '1'
       const lowMem = await request(app).get('/api/health/ready')
       expect(lowMem.status).toBe(503)
       expect(lowMem.body.checks.memory.status).toBe('error')
-    })
-
-    it('GET /api/health and /api/health/ready return 503 when production DB is disconnected', async () => {
-      await disconnectTestDatabase()
-      process.env.NODE_ENV = 'production'
-
-      const healthRes = await request(app).get('/api/health')
-      expect(healthRes.status).toBe(503)
-      expect(healthRes.body.status).toBe('unhealthy')
-
-      const readyRes = await request(app).get('/api/health/ready')
-      expect(readyRes.status).toBe(503)
-      expect(readyRes.body.checks.database.status).toBe('error')
-
-      // Reconnect cleanly for any subsequent tests
-      process.env.NODE_ENV = 'test'
-      await connectTestDatabase('phase16_suite')
     })
   })
 

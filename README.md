@@ -218,8 +218,8 @@ npm run test:all
 ### Health, Readiness & Post-Deployment Smoke Testing
 SkillBridge exposes two public probe endpoints for Render and deployment verification:
 
-- **Liveness (`GET /api/health`)**: Verifies process liveness and executes a live MongoDB ping (`databaseLatencyMs`). Returns HTTP `200` when healthy and HTTP `503` when the required database is unreachable. Configured as `healthCheckPath: /api/health` in `render.yaml`.
-- **Readiness (`GET /api/health/ready`)**: Deep readiness check verifying MongoDB `db.admin().ping()` latency, Node.js heap memory headroom (`HEALTH_MAX_HEAP_MB`, default `512` MB), and presence of the compiled frontend bundle (`dist/index.html`). Returns HTTP `200` (`status: "ready"`) or HTTP `503` (`status: "not_ready"`).
+- **Liveness (`GET /api/health`)**: Confirms the Express process is alive and responsive (returns HTTP `200` even during transient database outages) and reports live MongoDB ping latency when connected. Configured as `healthCheckPath: /api/health` in `render.yaml`.
+- **Readiness (`GET /api/health/ready`)**: Deep readiness check verifying MongoDB `db.admin().ping()` latency, Node.js heap memory headroom (`HEALTH_MAX_HEAP_MB`, default `512` MB), and presence of the compiled frontend bundle (`dist/index.html` in production). Returns HTTP `200` (`status: "ready"`) or HTTP `503` (`status: "not_ready"`).
 
 #### Strict Production Startup Validation
 Before binding to `0.0.0.0:$PORT`, `server/src/config/env.js` validates all environment variables via **Zod**:

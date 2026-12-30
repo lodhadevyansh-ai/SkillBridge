@@ -207,19 +207,13 @@ app.use('/api/auth/register', authLimiter)
  *   get:
  *     operationId: getServiceHealth
  *     tags: [Health]
- *     summary: Check backend liveness and MongoDB ping
- *     description: Returns liveness status, uptime, environment, and live MongoDB ping latency. Returns HTTP 503 if the required MongoDB dependency is unavailable.
+ *     summary: Check backend process liveness
+ *     description: Liveness probe confirming the Express application process is alive and responsive. Returns HTTP 200 even if MongoDB is temporarily unavailable (use GET /api/health/ready to gate traffic on database and bundle readiness). Never exposes credentials, connection strings, or stack traces.
  *     x-required-role: public
  *     security: []
  *     responses:
  *       '200':
- *         description: Service is alive and healthy.
- *         content:
- *           application/json:
- *             schema:
- *               $ref: '#/components/schemas/HealthResponse'
- *       '503':
- *         description: Service is unhealthy (required database unavailable).
+ *         description: Application process is alive and functioning.
  *         content:
  *           application/json:
  *             schema:
@@ -230,54 +224,20 @@ app.get('/api/health', async (req, res) => {
   const dbRequired = isProduction || Boolean(process.env.MONGODB_URI)
   const dbConnected = isDatabaseConnected()
 
+  let database = dbRequired ? getConnectionState() : 'local_store_dev'
+  let databaseLatencyMs = dbRequired ? null : 0
+
   if (dbConnected) {
     const ping = await pingDatabase()
-    if (!ping.ok) {
-      logger.warn('Liveness database ping failed', { state: ping.state, latencyMs: ping.latencyMs })
-      return res.status(503).json({
-        success: false,
-        status: 'unhealthy',
-        database: ping.state,
-        databaseLatencyMs: ping.latencyMs,
-        uptimeSeconds: Math.floor(process.uptime()),
-        service: 'SkillBridge Unified Single-Service Server',
-        environment: process.env.NODE_ENV || 'development',
-        timestamp: new Date().toISOString(),
-      })
-    }
-
-    return res.status(200).json({
-      success: true,
-      status: 'healthy',
-      database: 'connected',
-      databaseLatencyMs: ping.latencyMs,
-      uptimeSeconds: Math.floor(process.uptime()),
-      service: 'SkillBridge Unified Single-Service Server',
-      environment: process.env.NODE_ENV || 'development',
-      timestamp: new Date().toISOString(),
-    })
-  }
-
-  if (dbRequired) {
-    const dbState = getConnectionState()
-    logger.warn('Liveness check failed: database disconnected', { state: dbState })
-    return res.status(503).json({
-      success: false,
-      status: 'unhealthy',
-      database: dbState,
-      databaseLatencyMs: null,
-      uptimeSeconds: Math.floor(process.uptime()),
-      service: 'SkillBridge Unified Single-Service Server',
-      environment: process.env.NODE_ENV || 'development',
-      timestamp: new Date().toISOString(),
-    })
+    database = ping.ok ? 'connected' : ping.state
+    databaseLatencyMs = ping.latencyMs
   }
 
   return res.status(200).json({
     success: true,
     status: 'healthy',
-    database: 'local_store_dev',
-    databaseLatencyMs: 0,
+    database,
+    databaseLatencyMs,
     uptimeSeconds: Math.floor(process.uptime()),
     service: 'SkillBridge Unified Single-Service Server',
     environment: process.env.NODE_ENV || 'development',
@@ -292,7 +252,7 @@ app.get('/api/health', async (req, res) => {
  *     operationId: getServiceReadiness
  *     tags: [Health]
  *     summary: Deep readiness probe for production traffic
- *     description: Verifies live MongoDB admin ping latency, Node.js heap memory headroom, and presence of the compiled frontend bundle (`dist/index.html`). Returns HTTP 200 when ready and HTTP 503 when any required dependency check fails.
+ *     description: Readiness probe verifying live MongoDB `db.admin().ping()` connectivity and latency, Node.js heap memory headroom, and presence of the compiled frontend bundle (`dist/index.html` in production or when `CLIENT_DIST_PATH` is explicitly configured). Returns HTTP 200 when ready and HTTP 503 when any required dependency check fails.
  *     x-required-role: public
  *     security: []
  *     responses:
@@ -314,7 +274,7 @@ app.get('/api/health/ready', async (req, res) => {
   const dbRequired = isProduction || Boolean(process.env.MONGODB_URI)
   const dbConnected = isDatabaseConnected()
 
-  // 1. Database readiness check
+  // 1. Database readiness check (real MongoDB admin ping, safely caught)
   let databaseCheck
   if (dbConnected) {
     const ping = await pingDatabase()
@@ -337,14 +297,17 @@ app.get('/api/health/ready', async (req, res) => {
     maxHeapMb,
   }
 
-  // 3. Production frontend bundle check (reliable __dirname resolution, overridable in tests)
+  // 3. Production frontend bundle check (required in production or when CLIENT_DIST_PATH is explicitly configured)
   const distIndexHtml = process.env.CLIENT_DIST_PATH
     ? path.join(process.env.CLIENT_DIST_PATH, 'index.html')
     : CLIENT_INDEX_HTML
   const bundleExists = fs.existsSync(distIndexHtml)
-  const frontendBundleCheck = {
-    status: bundleExists ? 'ok' : 'error',
-  }
+  const bundleRequired = isProduction || Boolean(process.env.CLIENT_DIST_PATH)
+  const frontendBundleCheck = bundleExists
+    ? { status: 'ok', present: true }
+    : bundleRequired
+      ? { status: 'error', present: false }
+      : { status: 'ok', present: false, mode: 'not_required_in_non_production' }
 
   const allReady =
     databaseCheck.status === 'ok' &&
