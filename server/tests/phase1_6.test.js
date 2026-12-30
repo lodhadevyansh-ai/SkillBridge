@@ -318,7 +318,7 @@ describe('Phase 1.6 — Production Deployment Hardening, Health/Readiness & Smok
       expect(ciYaml).toContain('npm --prefix server run test:coverage')
       expect(ciYaml).toContain('npm --prefix server run docs:validate')
       expect(ciYaml).toContain('npm audit --audit-level=high')
-      expect(ciYaml).toContain('synchronizeAllIndexes({ dryRun: true })')
+      expect(ciYaml).toContain('npm run db:indexes:dry-run')
       expect(ciYaml).toContain('node scripts/smoke-test.mjs http://localhost:5000')
 
       const renderYaml = fs.readFileSync(path.join(REPO_ROOT, 'render.yaml'), 'utf-8')

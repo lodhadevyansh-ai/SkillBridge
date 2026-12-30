@@ -9,6 +9,7 @@
     "dev": "node --watch server.js",
     "db:migrate": "node src/db/migrateToMongo.js",
     "db:indexes": "node src/scripts/syncIndexes.js",
+    "db:indexes:dry-run": "node src/scripts/verifyIndexesDryRun.js",
     "docs:validate": "node src/scripts/validateOpenApi.js",
     "create:admin": "node src/scripts/createAdmin.js",
     "test": "vitest run",

@@ -98,18 +98,8 @@ jobs:
         run: npm --prefix server run docs:validate
 
       - name: Verify Database Index Dry-Run (Isolated In-Memory MongoDB)
-        run: |
-          node --input-type=module -e "
-            import { MongoMemoryReplSet } from './server/node_modules/mongodb-memory-server/lib/index.js';
-            import { connectDatabase, disconnectDatabase } from './server/src/config/database.js';
-            import { synchronizeAllIndexes } from './server/src/scripts/syncIndexes.js';
-            const rs = await MongoMemoryReplSet.create({ replSet: { count: 1, storageEngine: 'wiredTiger' } });
-            process.env.MONGODB_URI = rs.getUri('skillbridge_ci_indexes');
-            await connectDatabase();
-            await synchronizeAllIndexes({ dryRun: true });
-            await disconnectDatabase();
-            await rs.stop();
-          "
+        working-directory: server
+        run: npm run db:indexes:dry-run
 
       - name: Run Complete Backend Vitest Suite & Coverage (MongoMemoryReplSet)
         run: npm --prefix server run test:coverage
