@@ -19,6 +19,7 @@ import studentRoutes from './routes/student.routes.js'
 import jobRoutes from './routes/job.routes.js'
 import applicationRoutes from './routes/application.routes.js'
 import recruiterRoutes from './routes/recruiter.routes.js'
+import pipelineRoutes from './routes/pipeline.routes.js'
 import adminRoutes from './routes/admin.routes.js'
 import notificationRoutes from './routes/notification.routes.js'
 import skillRoutes from './routes/skill.routes.js'
@@ -352,7 +353,8 @@ app.use('/api/jobs', jobRoutes)
 // Applications
 app.use('/api/applications', applicationRoutes)
 
-// Recruiter
+// Recruiter Pipelines (Phase 3.2) & Recruiter Core
+app.use('/api/recruiter/pipelines', pipelineRoutes)
 app.use('/api/recruiter', recruiterRoutes)
 
 // Admin

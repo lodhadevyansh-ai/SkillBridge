@@ -19,6 +19,11 @@ import {
   addCandidateNote,
 } from '../controllers/recruiter.controller.js'
 import { getRecruiterAnalytics } from '../controllers/analytics.controller.js'
+import {
+  getJobPipeline,
+  assignJobPipeline,
+} from '../controllers/pipeline.controller.js'
+import { assignJobPipelineSchema } from '../validators/pipeline.validator.js'
 import { authenticateToken, requireRole } from '../middleware/auth.middleware.js'
 import { validateBody } from '../middleware/validate.middleware.js'
 import { createJobSchema, updateJobSchema } from '../validators/job.validator.js'
@@ -361,6 +366,91 @@ router.post('/jobs', authenticateToken, requireRole('recruiter'), validateBody(c
  *         $ref: '#/components/responses/NotFound'
  */
 router.get('/jobs/:id', authenticateToken, requireRole('recruiter'), getRecruiterJobById)
+
+/**
+ * @openapi
+ * /api/recruiter/jobs/{jobId}/pipeline:
+ *   get:
+ *     operationId: getRecruiterJobPipeline
+ *     tags: [Recruiters, Pipelines]
+ *     summary: Fetch or initialize the active hiring pipeline for an owned job
+ *     description: Returns the HiringPipeline assigned to the job. For legacy jobs without a pipelineId, safely and idempotently initializes an independent default 8-stage pipeline.
+ *     x-required-role: recruiter
+ *     security:
+ *       - bearerAuth: []
+ *       - accessTokenCookie: []
+ *     parameters:
+ *       - in: path
+ *         name: jobId
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       '200':
+ *         description: Active job pipeline retrieved.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 data: { $ref: '#/components/schemas/HiringPipeline' }
+ *       '401':
+ *         $ref: '#/components/responses/Unauthorized'
+ *       '403':
+ *         $ref: '#/components/responses/Forbidden'
+ *       '404':
+ *         $ref: '#/components/responses/NotFound'
+ *   put:
+ *     operationId: assignRecruiterJobPipeline
+ *     tags: [Recruiters, Pipelines]
+ *     summary: Assign a saved template or custom hiring pipeline to an owned job
+ *     description: Creates or updates an independent job-specific HiringPipeline without mutating reusable source templates. Returns HTTP 409 (`STAGE_HAS_ACTIVE_CANDIDATES`) if replacing a pipeline would orphan active candidate applications without explicit `stageMigrations`.
+ *     x-required-role: recruiter
+ *     security:
+ *       - bearerAuth: []
+ *       - accessTokenCookie: []
+ *         csrfTokenHeader: []
+ *     parameters:
+ *       - in: path
+ *         name: jobId
+ *         required: true
+ *         schema: { type: string }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/AssignJobPipelineRequest'
+ *     responses:
+ *       '200':
+ *         description: Pipeline assigned to job.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 data: { $ref: '#/components/schemas/HiringPipeline' }
+ *                 message: { type: string }
+ *       '400':
+ *         $ref: '#/components/responses/BadRequest'
+ *       '401':
+ *         $ref: '#/components/responses/Unauthorized'
+ *       '403':
+ *         $ref: '#/components/responses/Forbidden'
+ *       '404':
+ *         $ref: '#/components/responses/NotFound'
+ *       '409':
+ *         $ref: '#/components/responses/Conflict'
+ */
+router.get('/jobs/:jobId/pipeline', authenticateToken, requireRole('recruiter'), getJobPipeline)
+router.put(
+  '/jobs/:jobId/pipeline',
+  authenticateToken,
+  requireRole('recruiter'),
+  validateBody(assignJobPipelineSchema),
+  assignJobPipeline
+)
 router.put('/jobs/:id', authenticateToken, requireRole('recruiter'), validateBody(updateJobSchema), updateJob)
 
 /**

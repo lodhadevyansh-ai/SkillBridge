@@ -27,6 +27,12 @@ const jobSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    // Phase 3.2 Configurable Hiring Pipeline reference
+    pipelineId: {
+      type: String,
+      default: null,
+      index: true,
+    },
     type: {
       type: String,
       required: true,

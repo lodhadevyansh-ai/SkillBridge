@@ -23,6 +23,12 @@ export const createJobSchema = z.object({
   skills: z.array(z.string()).optional(),
   status: z.enum(['Active', 'Draft', 'Closed', 'Under Review']).optional(),
   closesOn: z.string().optional(),
+  // Phase 3.2 optional pipeline assignment during job creation/editing
+  pipelineId: z.string().trim().optional().nullable(),
+  pipelineTemplateId: z.string().trim().optional().nullable(),
+  customPipeline: z.any().optional().nullable(),
+  savePipelineAsTemplate: z.boolean().optional(),
+  pipelineTemplateName: z.string().trim().max(120).optional().nullable(),
 })
 
 export const updateJobSchema = createJobSchema.partial()

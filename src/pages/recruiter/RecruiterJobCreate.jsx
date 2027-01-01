@@ -16,6 +16,8 @@ import {
   CheckCircle2,
   Globe,
   Tag,
+  GitBranch,
+  Sliders,
 } from 'lucide-react'
 import {
   Button,
@@ -28,6 +30,8 @@ import {
   Skeleton,
 } from '../../components/ui'
 import { SkillAutocompleteInput } from '../../components/ui/SkillAutocompleteInput'
+import { PipelineBuilderModal } from '../../components/recruiter/PipelineBuilderModal'
+import { createDefaultClientStages } from '../../constants/pipelineDefaults'
 import { useAuth } from '../../hooks/useAuth'
 import { recruiterService } from '../../services/recruiterService'
 
@@ -108,6 +112,29 @@ export function RecruiterJobCreate() {
   // Skill input temporary state
   const [skillInput, setSkillInput] = useState('')
   const [errors, setErrors] = useState({})
+
+  // Phase 3.2: Hiring Pipeline Configuration State
+  const [savedTemplates, setSavedTemplates] = useState([])
+  const [selectedTemplateId, setSelectedTemplateId] = useState('default')
+  const [customPipelineConfig, setCustomPipelineConfig] = useState(null)
+  const [saveAsTemplateMeta, setSaveAsTemplateMeta] = useState({ saveAsTemplate: false, templateName: '' })
+  const [isPipelineModalOpen, setIsPipelineModalOpen] = useState(false)
+
+  // Load saved recruiter pipeline templates
+  useEffect(() => {
+    let active = true
+    recruiterService
+      .listPipelines({ limit: 50 })
+      .then((res) => {
+        if (active) setSavedTemplates(res.pipelines || [])
+      })
+      .catch(() => {
+        // Non-blocking: default pipeline remains available
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   // Load existing job if in edit mode
   useEffect(() => {
@@ -276,6 +303,15 @@ export function RecruiterJobCreate() {
         .filter(Boolean),
       skills: formData.skills,
       status: targetStatus,
+      ...(customPipelineConfig
+        ? {
+            customPipeline: customPipelineConfig,
+            savePipelineAsTemplate: Boolean(saveAsTemplateMeta.saveAsTemplate),
+            pipelineTemplateName: saveAsTemplateMeta.templateName || customPipelineConfig.name,
+          }
+        : selectedTemplateId && selectedTemplateId !== 'default'
+        ? { pipelineTemplateId: selectedTemplateId }
+        : {}),
     }
 
     try {
@@ -654,6 +690,110 @@ export function RecruiterJobCreate() {
             </div>
           </div>
         </Card>
+
+        {/* Phase 3.2: Hiring Pipeline Configuration */}
+        <Card className="p-6 space-y-4" data-testid="job-create-pipeline-section">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+            <div className="flex items-center gap-2">
+              <GitBranch className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+              <div>
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Hiring Pipeline Workflow
+                </h2>
+                <p className="text-[11px] text-slate-500">
+                  Choose a saved company template or customize the stages for this role.
+                </p>
+              </div>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              leftIcon={Sliders}
+              onClick={() => setIsPipelineModalOpen(true)}
+            >
+              Customize Pipeline
+            </Button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
+            <Select
+              label="Pipeline Template"
+              value={customPipelineConfig ? 'custom' : selectedTemplateId}
+              onChange={(e) => {
+                const val = e.target.value
+                if (val === 'custom') {
+                  setIsPipelineModalOpen(true)
+                  return
+                }
+                setCustomPipelineConfig(null)
+                setSelectedTemplateId(val)
+              }}
+              options={[
+                { value: 'default', label: 'Standard 8-Stage Hiring Pipeline (Default)' },
+                ...savedTemplates.map((tpl) => ({
+                  value: tpl.id,
+                  label: `${tpl.name} (${tpl.stages?.length || 0} stages)`,
+                })),
+                ...(customPipelineConfig
+                  ? [{ value: 'custom', label: `Custom: ${customPipelineConfig.name}` }]
+                  : []),
+              ]}
+            />
+            <div className="text-xs text-slate-500 dark:text-slate-400 pb-2">
+              Each job receives an independent pipeline copy so role-specific edits never affect other jobs.
+            </div>
+          </div>
+
+          {/* Stage Preview */}
+          <div className="space-y-1.5">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Stage Flow Preview
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                customPipelineConfig?.stages ||
+                savedTemplates.find((t) => t.id === selectedTemplateId)?.stages ||
+                createDefaultClientStages()
+              )
+                .slice()
+                .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+                .map((st, idx) => (
+                  <span
+                    key={st.stageId || st.tempId || idx}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200"
+                  >
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: st.color || '#6366F1' }}
+                    />
+                    <span>{st.name}</span>
+                    <span className="text-[10px] text-slate-400">({st.canonicalCategory})</span>
+                  </span>
+                ))}
+            </div>
+          </div>
+        </Card>
+
+        {isPipelineModalOpen && (
+          <PipelineBuilderModal
+            isOpen={isPipelineModalOpen}
+            onClose={() => setIsPipelineModalOpen(false)}
+            title="Customize Job Hiring Pipeline"
+            showSaveAsTemplateOption={true}
+            initialPipeline={
+              customPipelineConfig ||
+              savedTemplates.find((t) => t.id === selectedTemplateId) || {
+                name: formData.title ? `${formData.title} Pipeline` : 'Custom Hiring Pipeline',
+                stages: createDefaultClientStages(),
+              }
+            }
+            onSave={async (payload, meta) => {
+              setCustomPipelineConfig(payload)
+              setSaveAsTemplateMeta(meta)
+            }}
+          />
+        )}
 
         {/* Bottom Actions Bar */}
         <div className="flex items-center justify-between pt-4 border-t border-slate-200 dark:border-slate-800">

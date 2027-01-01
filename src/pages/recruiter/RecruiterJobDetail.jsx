@@ -10,6 +10,9 @@ import {
   Building2,
   ExternalLink,
   ShieldCheck,
+  GitBranch,
+  Sliders,
+  AlertTriangle,
 } from 'lucide-react'
 import {
   Badge,
@@ -18,7 +21,9 @@ import {
   Skeleton,
   Modal,
   EmptyState,
+  Select,
 } from '../../components/ui'
+import { PipelineBuilderModal } from '../../components/recruiter/PipelineBuilderModal'
 import { recruiterService } from '../../services/recruiterService'
 
 export function RecruiterJobDetail() {
@@ -34,6 +39,13 @@ export function RecruiterJobDetail() {
   // Delete modal state
   const [showDeleteModal, setShowDeleteModal] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
+
+  // Phase 3.2: Job Pipeline State
+  const [jobPipeline, setJobPipeline] = useState(null)
+  const [savedTemplates, setSavedTemplates] = useState([])
+  const [pipelineError, setPipelineError] = useState(null)
+  const [isPipelineModalOpen, setIsPipelineModalOpen] = useState(false)
+  const [assigningTemplate, setAssigningTemplate] = useState(false)
 
   const showToast = (msg) => {
     setToastMessage(msg)
@@ -69,6 +81,61 @@ export function RecruiterJobDetail() {
       isMounted = false
     }
   }, [id])
+
+  // Load assigned job pipeline and saved templates
+  useEffect(() => {
+    let active = true
+    Promise.all([
+      recruiterService.getJobPipeline(id).catch(() => null),
+      recruiterService.listPipelines({ limit: 50 }).catch(() => ({ pipelines: [] })),
+    ]).then(([pipe, tplRes]) => {
+      if (!active) return
+      if (pipe) setJobPipeline(pipe)
+      setSavedTemplates(tplRes?.pipelines || [])
+    })
+    return () => {
+      active = false
+    }
+  }, [id])
+
+  const handleSaveJobPipeline = async (payload, meta) => {
+    setPipelineError(null)
+    if (jobPipeline?.id) {
+      const updated = await recruiterService.updatePipeline(jobPipeline.id, payload)
+      setJobPipeline(updated)
+      if (meta?.saveAsTemplate) {
+        const createdTpl = await recruiterService.createPipeline({
+          name: meta.templateName || payload.name,
+          stages: payload.stages,
+        })
+        setSavedTemplates((prev) => [createdTpl, ...prev])
+      }
+      showToast(`Hiring pipeline '${updated.name}' updated successfully.`)
+    } else {
+      const assigned = await recruiterService.assignPipelineToJob(id, {
+        customPipeline: payload,
+        saveAsTemplate: Boolean(meta?.saveAsTemplate),
+        templateName: meta?.templateName || payload.name,
+      })
+      setJobPipeline(assigned)
+      showToast(`Hiring pipeline '${assigned.name}' assigned to this role.`)
+    }
+  }
+
+  const handleAssignTemplate = async (templateId) => {
+    if (!templateId) return
+    try {
+      setAssigningTemplate(true)
+      setPipelineError(null)
+      const assigned = await recruiterService.assignPipelineToJob(id, { templateId })
+      setJobPipeline(assigned)
+      showToast(`Pipeline switched to '${assigned.name}'.`)
+    } catch (err) {
+      setPipelineError(err.message || 'Unable to assign selected template.')
+    } finally {
+      setAssigningTemplate(false)
+    }
+  }
 
   // Handle Publish
   const handlePublish = async () => {
@@ -406,6 +473,89 @@ export function RecruiterJobDetail() {
             </div>
           </Card>
 
+          {/* Phase 3.2: Assigned Hiring Pipeline Card */}
+          <Card className="p-6 space-y-4" data-testid="job-detail-pipeline-card">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <GitBranch className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+                  Hiring Pipeline
+                </h3>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                leftIcon={Sliders}
+                onClick={() => setIsPipelineModalOpen(true)}
+              >
+                Edit Pipeline
+              </Button>
+            </div>
+
+            {pipelineError && (
+              <div
+                role="alert"
+                data-testid="job-detail-pipeline-error"
+                className="p-2.5 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300 flex items-start gap-2"
+              >
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                <span>{pipelineError}</span>
+              </div>
+            )}
+
+            {jobPipeline ? (
+              <div className="space-y-3">
+                <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                  {jobPipeline.name}
+                </p>
+                <div className="space-y-1.5">
+                  {(jobPipeline.stages || [])
+                    .slice()
+                    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+                    .map((st, idx) => (
+                      <div
+                        key={st.stageId || idx}
+                        className="flex items-center justify-between text-xs px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-100 dark:border-slate-800"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: st.color || '#6366F1' }}
+                          />
+                          <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
+                            {idx + 1}. {st.name}
+                          </span>
+                        </div>
+                        <span className="text-[10px] text-slate-400 shrink-0">
+                          {st.canonicalCategory}
+                        </span>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            ) : (
+              <p className="text-xs text-slate-500">Loading pipeline configuration...</p>
+            )}
+
+            {savedTemplates.length > 0 && (
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+                <Select
+                  label="Switch Saved Template"
+                  disabled={assigningTemplate}
+                  value=""
+                  onChange={(e) => handleAssignTemplate(e.target.value)}
+                  options={[
+                    { value: '', label: 'Select a saved template...' },
+                    ...savedTemplates.map((tpl) => ({
+                      value: tpl.id,
+                      label: `${tpl.name} (${tpl.stages?.length || 0} stages)`,
+                    })),
+                  ]}
+                />
+              </div>
+            )}
+          </Card>
+
           {/* Hiring Company Info Card */}
           <Card className="p-6 space-y-3">
             <div className="flex items-center gap-2">
@@ -468,6 +618,17 @@ export function RecruiterJobDetail() {
           </div>
         </div>
       </Modal>
+
+      {isPipelineModalOpen && (
+        <PipelineBuilderModal
+          isOpen={isPipelineModalOpen}
+          onClose={() => setIsPipelineModalOpen(false)}
+          title={`Edit Pipeline — ${job.title}`}
+          initialPipeline={jobPipeline}
+          showSaveAsTemplateOption={true}
+          onSave={handleSaveJobPipeline}
+        />
+      )}
     </div>
   )
 }

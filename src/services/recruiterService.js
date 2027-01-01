@@ -243,6 +243,107 @@ export const recruiterService = {
   },
 
   /**
+   * Phase 3.2: List saved reusable hiring pipeline templates owned by current recruiter
+   */
+  async listPipelines({ page = 1, limit = 20 } = {}) {
+    try {
+      const response = await apiClient.get('/recruiter/pipelines', { params: { page, limit } })
+      if (response.data && response.data.success) {
+        return {
+          pipelines: response.data.data || response.data.pipelines || [],
+          pagination: response.data.pagination || null,
+        }
+      }
+      throw new Error(response.data?.message || 'Failed to load hiring pipelines')
+    } catch (err) {
+      const msg = err.response?.data?.message || err.message || 'Failed to load hiring pipelines'
+      const error = new Error(msg)
+      error.status = err.response?.status
+      error.code = err.response?.data?.code
+      throw error
+    }
+  },
+
+  /**
+   * Phase 3.2: Create a custom reusable hiring pipeline template
+   */
+  async createPipeline(pipelinePayload) {
+    try {
+      const response = await apiClient.post('/recruiter/pipelines', pipelinePayload)
+      if (response.data && response.data.success) {
+        return response.data.data || response.data.pipeline
+      }
+      throw new Error(response.data?.message || 'Failed to create hiring pipeline')
+    } catch (err) {
+      const msg = err.response?.data?.message || err.message || 'Failed to create hiring pipeline'
+      const error = new Error(msg)
+      error.status = err.response?.status
+      error.code = err.response?.data?.code
+      error.details = err.response?.data?.details
+      throw error
+    }
+  },
+
+  /**
+   * Phase 3.2: Update an owned hiring pipeline template or job-specific pipeline
+   */
+  async updatePipeline(pipelineId, pipelinePayload) {
+    try {
+      const response = await apiClient.put(`/recruiter/pipelines/${pipelineId}`, pipelinePayload)
+      if (response.data && response.data.success) {
+        return response.data.data || response.data.pipeline
+      }
+      throw new Error(response.data?.message || 'Failed to update hiring pipeline')
+    } catch (err) {
+      const msg = err.response?.data?.message || err.message || 'Failed to update hiring pipeline'
+      const error = new Error(msg)
+      error.status = err.response?.status
+      error.code = err.response?.data?.code
+      error.details = err.response?.data?.details
+      throw error
+    }
+  },
+
+  /**
+   * Phase 3.2: Fetch or initialize the active hiring pipeline assigned to an owned job
+   */
+  async getJobPipeline(jobId) {
+    try {
+      const response = await apiClient.get(`/recruiter/jobs/${jobId}/pipeline`)
+      if (response.data && response.data.success) {
+        return response.data.data || response.data.pipeline
+      }
+      throw new Error(response.data?.message || 'Failed to fetch job pipeline')
+    } catch (err) {
+      const msg = err.response?.data?.message || err.message || 'Failed to fetch job pipeline'
+      const error = new Error(msg)
+      error.status = err.response?.status
+      error.code = err.response?.data?.code
+      throw error
+    }
+  },
+
+  /**
+   * Phase 3.2: Assign a saved template or custom hiring pipeline to an owned job
+   */
+  async assignPipelineToJob(jobId, payload) {
+    try {
+      const response = await apiClient.put(`/recruiter/jobs/${jobId}/pipeline`, payload)
+      if (response.data && response.data.success) {
+        return response.data.data || response.data.pipeline
+      }
+      throw new Error(response.data?.message || 'Failed to assign pipeline to job')
+    } catch (err) {
+      const msg = err.response?.data?.message || err.message || 'Failed to assign pipeline to job'
+      const error = new Error(msg)
+      error.status = err.response?.status
+      error.code = err.response?.data?.code
+      error.details = err.response?.data?.details
+      throw error
+    }
+  },
+
+  /**
    * Schedules or updates an interview for a candidate
    */
   async scheduleInterview(applicationId, interviewData) {

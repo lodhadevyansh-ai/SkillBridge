@@ -72,6 +72,18 @@ vi.mock('../services/recruiterService', () => ({
     getCandidateById: vi.fn().mockResolvedValue(null),
     updateCandidateStage: vi.fn().mockResolvedValue({ success: true }),
     bulkUpdateStage: vi.fn().mockResolvedValue({ updatedCount: 0, updatedApplicationIds: [] }),
+    listPipelines: vi.fn().mockResolvedValue({ pipelines: [], pagination: { total: 0 } }),
+    createPipeline: vi.fn().mockResolvedValue({ id: 'pipe-1', name: 'Custom Pipeline', stages: [] }),
+    updatePipeline: vi.fn().mockResolvedValue({ id: 'pipe-1', name: 'Custom Pipeline', stages: [] }),
+    getJobPipeline: vi.fn().mockResolvedValue({
+      id: 'pipe-default',
+      name: 'Standard Hiring Pipeline',
+      stages: [
+        { stageId: 'applied', name: 'Applied', canonicalCategory: 'applied', order: 0, color: '#64748B', isTerminal: false, allowedNextStageIds: ['screening'], autoNotifyCandidate: false },
+        { stageId: 'hired', name: 'Hired', canonicalCategory: 'hired', order: 1, color: '#059669', isTerminal: true, allowedNextStageIds: [], autoNotifyCandidate: true },
+      ],
+    }),
+    assignPipelineToJob: vi.fn().mockResolvedValue({ id: 'pipe-1', name: 'Assigned Pipeline', stages: [] }),
     scheduleInterview: vi.fn().mockResolvedValue({ success: true }),
     addCandidateNote: vi.fn().mockResolvedValue({ success: true }),
     getDashboardStats: vi.fn().mockResolvedValue(mockRecruiterDashboard.stats),

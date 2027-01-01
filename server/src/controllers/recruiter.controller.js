@@ -1,5 +1,7 @@
 import { recruiterStore } from '../db/recruiterStore.js'
 import { pipelineStateMachine } from '../services/pipelineStateMachine.js'
+import { pipelineService } from '../services/pipelineService.js'
+import { isDatabaseConnected } from '../config/database.js'
 import { auditLogger } from '../services/auditLogger.js'
 import { scheduleJobEmbeddingRefresh } from '../services/embeddingService.js'
 import { asyncHandler } from '../middleware/asyncHandler.js'
@@ -123,6 +125,28 @@ export const createJob = asyncHandler(async (req, res) => {
   }
 
   const newJob = await recruiterStore.createJob(recruiterId, req.body)
+
+  // Phase 3.2: Assign independent job-specific hiring pipeline when MongoDB is active
+  if (isDatabaseConnected()) {
+    const templateId = req.body.pipelineTemplateId || req.body.pipelineId || null
+    const customPipeline = req.body.customPipeline || null
+    const saveAsTemplate = Boolean(req.body.savePipelineAsTemplate)
+    const templateName = req.body.pipelineTemplateName || ''
+
+    if (templateId || customPipeline) {
+      const assigned = await pipelineService.assignPipelineToJob(recruiterId, newJob.id, {
+        templateId,
+        customPipeline,
+        saveAsTemplate,
+        templateName,
+      })
+      newJob.pipelineId = assigned.id
+    } else {
+      const assigned = await pipelineService.resolveOrInitializeJobPipeline(recruiterId, newJob.id)
+      newJob.pipelineId = assigned.id
+    }
+  }
+
   scheduleJobEmbeddingRefresh(newJob.id, req.body)
 
   auditLogger.log({

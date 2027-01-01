@@ -234,6 +234,13 @@ SkillBridge enforces a validated 8-stage recruitment state machine plus candidat
   npm --prefix server run db:migrate:stages
   ```
 
+### Configurable Hiring Stages (Phase 3.2)
+Recruiters can create reusable company pipeline templates and customize independent workflows per job (`HiringPipeline` model with `{ recruiterId: 1, jobId: 1 }` index):
+- **Pipeline Management APIs:** `GET /api/recruiter/pipelines`, `POST /api/recruiter/pipelines`, `PUT /api/recruiter/pipelines/:id`, `GET /api/recruiter/jobs/:jobId/pipeline`, and `PUT /api/recruiter/jobs/:jobId/pipeline`.
+- **Active-Candidate Protection:** Deleting an occupied stage returns HTTP `409` (`STAGE_HAS_ACTIVE_CANDIDATES`) unless explicit `stageMigrations` are supplied; renaming or reordering preserves stable server-generated `stageId`s.
+- **Dynamic State Machine & Analytics Compatibility:** `pipelineStateMachine.js` enforces each job's `allowedNextStageIds` and `autoNotifyCandidate` flags while mapping every custom stage to a canonical `canonicalCategory` so `Application.status`, `Job.stageCounts`, and analytics remain consistent.
+- **Frontend Pipeline Builder:** `PipelineBuilderModal.jsx` (`@dnd-kit/sortable` + keyboard reordering) integrated into `RecruiterJobCreate.jsx` and `RecruiterJobDetail.jsx`.
+
 ---
 
 ## Testing & Quality Assurance
@@ -242,7 +249,7 @@ SkillBridge uses **Vitest** with **V8 coverage enforcement** across both fronten
 
 ### Frontend Commands
 ```bash
-# Run frontend unit, component & integration tests (74 tests)
+# Run frontend unit, component & integration tests (78 tests)
 npm test
 
 # Run frontend tests with V8 coverage (enforces >= 70% line coverage)
@@ -257,7 +264,7 @@ npm run build
 
 ### Backend Commands
 ```bash
-# Run isolated backend Vitest suites against MongoMemoryReplSet (154 tests)
+# Run isolated backend Vitest suites against MongoMemoryReplSet (158 tests)
 npm --prefix server test
 
 # Run offline recommendation evaluation benchmark (Baseline vs Hybrid)

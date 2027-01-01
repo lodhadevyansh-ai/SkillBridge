@@ -1,5 +1,6 @@
 import { Application } from '../models/Application.js'
 import { Job } from '../models/Job.js'
+import { HiringPipeline } from '../models/HiringPipeline.js'
 import { isDatabaseConnected, assertProductionDatabase } from '../config/database.js'
 import {
   APPLICATION_STATUS,
@@ -132,17 +133,170 @@ export function validateOfferDetails(offerDetails) {
 }
 
 /**
- * Validate a requested stage transition against the Phase 3.1 state machine.
+ * Validate a requested stage transition against either:
+ * 1. The job's assigned HiringPipeline (Phase 3.2 dynamic transition rules), OR
+ * 2. The canonical Phase 3.1 transition matrix (when no custom pipeline is supplied / legacy job).
+ *
  * Throws AppError(400, 'INVALID_STAGE_TRANSITION') or AppError(403, 'FORBIDDEN') on violation.
  */
 export function validateTransition({
   fromStage,
+  fromStageId = null,
   toStage,
+  pipeline = null,
   actorRole = 'recruiter',
   reason = '',
   overrideTerminal = false,
   offerDetails = null,
 } = {}) {
+  const sanitizedReason = sanitizeReason(reason)
+
+  // --- Phase 3.2 Dynamic HiringPipeline Path ---
+  if (pipeline && Array.isArray(pipeline.stages) && pipeline.stages.length > 0 && actorRole !== 'student') {
+    const canonicalFromStatus = normalizeApplicationStatus(fromStage)
+    if (canonicalFromStatus === APPLICATION_STATUS.WITHDRAWN) {
+      throw new AppError(
+        'Candidate-initiated withdrawn applications cannot be modified or reopened by a recruiter.',
+        400,
+        'INVALID_STAGE_TRANSITION'
+      )
+    }
+
+    const rawTo = typeof toStage === 'string' ? toStage.trim() : ''
+    if (!rawTo) {
+      throw new AppError('Target stage is required.', 400, 'INVALID_STAGE_TRANSITION')
+    }
+    if (rawTo === APPLICATION_STATUS.WITHDRAWN) {
+      throw new AppError(
+        "Stage 'withdrawn' is candidate-initiated and cannot be assigned by a recruiter.",
+        400,
+        'INVALID_STAGE_TRANSITION'
+      )
+    }
+
+    if (actorRole !== 'recruiter' && actorRole !== 'admin') {
+      throw new AppError('Unauthorized actor role for recruitment stage transition.', 403, 'FORBIDDEN')
+    }
+
+    const stagesById = new Map(pipeline.stages.map((s) => [s.stageId, s]))
+
+    // Resolve current stage by currentStageId first, falling back to canonicalCategory for legacy apps
+    let currentStageObj =
+      (fromStageId && stagesById.get(fromStageId)) ||
+      (fromStage && stagesById.get(fromStage)) ||
+      (canonicalFromStatus
+        ? pipeline.stages.find((s) => s.canonicalCategory === canonicalFromStatus)
+        : null)
+
+    if (!currentStageObj) {
+      throw new AppError(
+        `Current application stage '${fromStageId || fromStage}' does not exist in the assigned hiring pipeline.`,
+        400,
+        'INVALID_STAGE_TRANSITION'
+      )
+    }
+
+    // Resolve target stage strictly within THIS assigned pipeline (stageId first, then unique canonicalCategory fallback)
+    let targetStageObj = stagesById.get(rawTo) || null
+    if (!targetStageObj && CANONICAL_APPLICATION_STATUSES.includes(rawTo)) {
+      const catMatches = pipeline.stages.filter((s) => s.canonicalCategory === rawTo)
+      if (catMatches.length === 1) {
+        targetStageObj = catMatches[0]
+      }
+    }
+
+    if (!targetStageObj) {
+      throw new AppError(
+        `Target stage '${rawTo}' does not exist in this job's assigned hiring pipeline.`,
+        400,
+        'INVALID_STAGE_TRANSITION'
+      )
+    }
+
+    if (currentStageObj.stageId === targetStageObj.stageId) {
+      throw new AppError(
+        `Application is already in stage '${targetStageObj.name}'.`,
+        400,
+        'INVALID_STAGE_TRANSITION'
+      )
+    }
+
+    let appliedOverride = false
+    const isFromTerminal =
+      Boolean(currentStageObj.isTerminal) ||
+      TERMINAL_APPLICATION_STATUSES.includes(currentStageObj.canonicalCategory)
+
+    if (isFromTerminal) {
+      if (overrideTerminal !== true) {
+        throw new AppError(
+          `Cannot transition out of terminal stage '${currentStageObj.name}' without explicit overrideTerminal=true and a reason.`,
+          400,
+          'INVALID_STAGE_TRANSITION'
+        )
+      }
+      if (sanitizedReason.length < 5) {
+        throw new AppError(
+          'Reopening a terminal-stage application requires a meaningful reason (at least 5 characters).',
+          400,
+          'INVALID_STAGE_TRANSITION'
+        )
+      }
+      if (targetStageObj.isTerminal || TERMINAL_APPLICATION_STATUSES.includes(targetStageObj.canonicalCategory)) {
+        throw new AppError(
+          `Terminal override target '${targetStageObj.name}' must be an active non-terminal stage.`,
+          400,
+          'INVALID_STAGE_TRANSITION'
+        )
+      }
+      appliedOverride = true
+    } else {
+      const allowedNextIds = Array.isArray(currentStageObj.allowedNextStageIds)
+        ? currentStageObj.allowedNextStageIds
+        : []
+      if (!allowedNextIds.includes(targetStageObj.stageId)) {
+        throw new AppError(
+          `Transition from '${currentStageObj.name}' to '${targetStageObj.name}' is not allowed by this job's hiring pipeline.`,
+          400,
+          'INVALID_STAGE_TRANSITION'
+        )
+      }
+    }
+
+    if (
+      targetStageObj.canonicalCategory === APPLICATION_STATUS.REJECTED &&
+      sanitizedReason.length < 3
+    ) {
+      throw new AppError(
+        'A rejection reason (at least 3 characters) is required when moving a candidate to Rejected.',
+        400,
+        'INVALID_STAGE_TRANSITION'
+      )
+    }
+
+    let validatedOfferDetails = null
+    if (
+      targetStageObj.canonicalCategory === APPLICATION_STATUS.OFFER &&
+      offerDetails !== null &&
+      offerDetails !== undefined
+    ) {
+      validatedOfferDetails = validateOfferDetails(offerDetails)
+    }
+
+    return {
+      valid: true,
+      fromStage: currentStageObj.canonicalCategory,
+      toStage: targetStageObj.canonicalCategory,
+      fromStageId: currentStageObj.stageId,
+      toStageId: targetStageObj.stageId,
+      stageLabel: targetStageObj.name,
+      autoNotifyCandidate: targetStageObj.autoNotifyCandidate !== false,
+      sanitizedReason,
+      overrideTerminal: appliedOverride,
+      validatedOfferDetails,
+    }
+  }
+
+  // --- Phase 3.1 Canonical Fallback Path (Student Withdrawals & Legacy Jobs without pipelineId) ---
   const canonicalFrom = normalizeApplicationStatus(fromStage)
   if (!canonicalFrom || !CANONICAL_APPLICATION_STATUSES.includes(canonicalFrom)) {
     throw new AppError(
@@ -172,7 +326,6 @@ export function validateTransition({
     )
   }
 
-  const sanitizedReason = sanitizeReason(reason)
   const isFromTerminal = TERMINAL_APPLICATION_STATUSES.includes(canonicalFrom)
 
   // Candidate withdrawal rules
@@ -377,12 +530,20 @@ function mapApplicationToRecruiterView(doc) {
 }
 
 function applyMutationToApplicationDoc(doc, validation, { actorId, actorRole, now }) {
-  const { fromStage, toStage, sanitizedReason, overrideTerminal, validatedOfferDetails } = validation
-  const stageLabel = getApplicationStatusLabel(toStage)
+  const {
+    fromStage,
+    toStage,
+    toStageId,
+    stageLabel: resolvedLabel,
+    sanitizedReason,
+    overrideTerminal,
+    validatedOfferDetails,
+  } = validation
+  const stageLabel = resolvedLabel || getApplicationStatusLabel(toStage)
   const entryNote = sanitizedReason || DEFAULT_STAGE_NOTES[toStage] || `Status updated to ${stageLabel}`
 
   doc.status = toStage
-  doc.currentStageId = toStage
+  doc.currentStageId = toStageId || toStage
 
   if (toStage === APPLICATION_STATUS.REJECTED) {
     doc.rejectionReason = sanitizedReason
@@ -520,9 +681,17 @@ export async function transitionStage({
         )
       }
 
+      // Phase 3.2: Resolve assigned HiringPipeline dynamically when configured on the job
+      const assignedPipeline =
+        jobDoc?.pipelineId
+          ? await HiringPipeline.findOne({ id: jobDoc.pipelineId }).session(session).lean()
+          : null
+
       const validation = validateTransition({
         fromStage: doc.status,
+        fromStageId: doc.currentStageId,
         toStage,
+        pipeline: assignedPipeline,
         actorRole,
         reason: effectiveReason,
         overrideTerminal: Boolean(overrideTerminal),
@@ -543,9 +712,11 @@ export async function transitionStage({
       }
 
       const mapped = mapApplicationToRecruiterView(doc)
+      mapped.stageLabel = stageLabel
       const isShortlist = validation.toStage === APPLICATION_STATUS.SHORTLISTED
+      const shouldNotify = validation.autoNotifyCandidate !== false
 
-      if (doc.studentId) {
+      if (doc.studentId && shouldNotify) {
         await notificationStore.createNotification({
           userId: doc.studentId,
           type: isShortlist ? 'candidate_shortlisted' : 'status_change',
@@ -554,7 +725,7 @@ export async function transitionStage({
             ? `Congratulations! ${mapped.company || 'The recruiter'} shortlisted your profile for ${mapped.roleApplied || 'your application'}.`
             : `Your application for ${mapped.roleApplied || 'your application'} has moved to "${stageLabel}".`,
           link: '/student/applications',
-          metadata: { applicationId: doc.id, stage: validation.toStage },
+          metadata: { applicationId: doc.id, stage: validation.toStage, stageId: validation.toStageId || validation.toStage },
           session,
         })
       }
@@ -563,21 +734,25 @@ export async function transitionStage({
         candidate: mapped,
         fromStage: validation.fromStage,
         toStage: validation.toStage,
+        toStageId: validation.toStageId || validation.toStage,
         stageLabel,
         entryNote,
+        autoNotifyCandidate: shouldNotify,
         overrideTerminal: validation.overrideTerminal,
       }
     },
     { operationName: 'pipelineStateMachine.transitionStage' }
   )
 
-  // Non-blocking email notification after transaction commits
-  dispatchStatusEmailNonBlocking(
-    txResult.candidate,
-    txResult.toStage,
-    txResult.stageLabel,
-    txResult.entryNote
-  )
+  // Non-blocking email notification after transaction commits (respects stage autoNotifyCandidate)
+  if (txResult.autoNotifyCandidate !== false) {
+    dispatchStatusEmailNonBlocking(
+      txResult.candidate,
+      txResult.toStage,
+      txResult.stageLabel,
+      txResult.entryNote
+    )
+  }
 
   return txResult
 }
@@ -673,16 +848,28 @@ export async function bulkTransitionStages({
         }
       }
 
+      // 2.5 Single batched query for any assigned HiringPipelines across referenced jobs
+      const pipelineIds = Array.from(new Set(jobDocs.map((j) => j.pipelineId).filter(Boolean)))
+      const pipelineDocs =
+        pipelineIds.length > 0
+          ? await HiringPipeline.find({ id: { $in: pipelineIds } }).session(session).lean()
+          : []
+      const pipelineById = new Map(pipelineDocs.map((p) => [p.id, p]))
+
       // 3. Validate EVERY transition before applying any writes
       const validations = new Map()
       const failures = []
 
       for (const id of uniqueIds) {
         const doc = docById.get(id)
+        const jobDoc = jobById.get(doc.jobId)
+        const assignedPipeline = jobDoc?.pipelineId ? pipelineById.get(jobDoc.pipelineId) || null : null
         try {
           const validation = validateTransition({
             fromStage: doc.status,
+            fromStageId: doc.currentStageId,
             toStage,
+            pipeline: assignedPipeline,
             actorRole,
             reason: effectiveReason,
             overrideTerminal: Boolean(overrideTerminal),
@@ -692,7 +879,7 @@ export async function bulkTransitionStages({
         } catch (err) {
           failures.push({
             applicationId: id,
-            currentStage: normalizeApplicationStatus(doc.status) || doc.status,
+            currentStage: doc.currentStageId || normalizeApplicationStatus(doc.status) || doc.status,
             message: err.message,
             code: err.code || 'INVALID_STAGE_TRANSITION',
           })
