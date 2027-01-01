@@ -94,6 +94,11 @@ vi.mock('../services/studentService', () => ({
       pagination: { page: 1, limit: 10, total: 0, totalPages: 1 },
     }),
     submitRecommendationFeedback: vi.fn().mockResolvedValue({ success: true }),
+    getSkillGapAnalysis: vi.fn().mockResolvedValue({
+      roadmap: null,
+      supportedRoles: ['Frontend Developer', 'Backend Developer'],
+    }),
+    updateRoadmapSkillProgress: vi.fn().mockResolvedValue({ roadmap: null, profileSynced: false }),
   },
 }))
 

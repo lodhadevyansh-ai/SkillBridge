@@ -207,6 +207,13 @@ Students receive individually ranked job feeds via `GET /api/student/recommendat
 - **Feedback & Anti-Tampering:** `RecommendationFeedback` persists deduplicated `impression`, `click`, `save`, `apply`, and `dismiss` events. Feedback is validated against server-recorded impressions (ignoring client-supplied scores) and immediately invalidates the student's 2-minute in-process recommendation cache (Redis-ready for Phase 5.1).
 - **Performance Benchmark:** Top-10 recommendations across 50 active jobs with 1536d embeddings measured **40.555 ms avg / 60.719 ms p95 uncached** (well under the `< 300 ms` target) and **0.007 ms avg / 0.010 ms p95 cached**.
 
+### Skill Gap Analysis & Personalized Learning Roadmap (Phase 2.6)
+Students can compare their verified normalized skills against any active job (`GET /api/student/skill-gap?jobId=...`) or top-N active jobs in a target career role (`GET /api/student/skill-gap?role=...`):
+- **Job & Role Analysis:** Separates matched/missing mandatory and preferred skills without double-counting aliases or treating unverified resume-extracted skills as verified. Role-level analysis computes real market demand frequency from active MongoDB jobs.
+- **Prerequisite-Ordered Roadmaps:** Uses Kahn's topological sort over the Skill Taxonomy (`parentSkillSlug` + foundational prerequisite edges) so prerequisites (e.g., `JavaScript -> React -> Next.js`, `Docker -> Kubernetes`) appear before dependent skills, skipping already-verified prerequisites and safely flagging any cycles.
+- **Progress Tracking & Profile Sync:** `PATCH /api/student/skill-gap/:roadmapId/skills/:slug` updates `pending | in_progress | completed` status persistently on `LearningRoadmap`. Completed skills can be explicitly synchronized (`syncToProfile: true`) into the student's verified `StudentProfile`, triggering recommendation cache invalidation and background embedding refresh.
+- **Frontend UI:** Dedicated `/student/skill-gap` page (`StudentSkillGap.jsx`) plus the **"Generate Learning Roadmap"** CTA inside `SkillMatchWidget.jsx`.
+
 ---
 
 ## Testing & Quality Assurance
@@ -215,7 +222,7 @@ SkillBridge uses **Vitest** with **V8 coverage enforcement** across both fronten
 
 ### Frontend Commands
 ```bash
-# Run frontend unit, component & integration tests (63 tests)
+# Run frontend unit, component & integration tests (65 tests)
 npm test
 
 # Run frontend tests with V8 coverage (enforces >= 70% line coverage)
@@ -230,7 +237,7 @@ npm run build
 
 ### Backend Commands
 ```bash
-# Run isolated backend Vitest suites against MongoMemoryReplSet (130 tests)
+# Run isolated backend Vitest suites against MongoMemoryReplSet (134 tests)
 npm --prefix server test
 
 # Run backend tests with V8 coverage (enforces >= 75% lines & statements)

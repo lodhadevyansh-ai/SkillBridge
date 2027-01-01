@@ -16,6 +16,7 @@ import {
   ResumeParseJob,
   Skill,
   RecommendationFeedback,
+  LearningRoadmap,
 } from '../models/index.js'
 
 export const REGISTERED_MODELS = [
@@ -33,6 +34,7 @@ export const REGISTERED_MODELS = [
   ResumeParseJob,
   Skill,
   RecommendationFeedback,
+  LearningRoadmap,
 ]
 
 /**

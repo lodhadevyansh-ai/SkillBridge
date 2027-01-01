@@ -105,5 +105,41 @@ export const studentService = {
     }
     throw new Error(response.data?.message || 'Failed to submit recommendation feedback')
   },
+
+  /**
+   * Generates or retrieves a prerequisite-ordered Skill Gap & Learning Roadmap
+   * for either a specific active job (`jobId`) or a target career role (`role`).
+   */
+  async getSkillGapAnalysis({ jobId = '', role = '', topN } = {}) {
+    const params = new URLSearchParams()
+    if (jobId && String(jobId).trim()) params.set('jobId', String(jobId).trim())
+    if (role && String(role).trim()) params.set('role', String(role).trim())
+    if (topN) params.set('topN', String(topN))
+
+    const response = await apiClient.get(`/student/skill-gap?${params.toString()}`)
+    if (response.data && response.data.success) {
+      return response.data.data
+    }
+    throw new Error(response.data?.message || 'Failed to generate skill gap analysis')
+  },
+
+  /**
+   * Updates learning progress for a skill in a persisted LearningRoadmap and optionally
+   * synchronizes a completed skill into the authenticated student's verified profile.
+   */
+  async updateRoadmapSkillProgress(roadmapId, slug, { status, syncToProfile = false } = {}) {
+    const payload = {
+      ...(status ? { status } : {}),
+      syncToProfile: Boolean(syncToProfile),
+    }
+    const response = await apiClient.patch(
+      `/student/skill-gap/${encodeURIComponent(roadmapId)}/skills/${encodeURIComponent(slug)}`,
+      payload
+    )
+    if (response.data && response.data.success) {
+      return response.data.data
+    }
+    throw new Error(response.data?.message || 'Failed to update learning progress')
+  },
 }
 

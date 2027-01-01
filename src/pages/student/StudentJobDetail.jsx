@@ -531,8 +531,8 @@ export function StudentJobDetail() {
             </p>
           </Card>
 
-          {/* Transparent Rule-Based Skill Compatibility Matcher */}
-          <SkillMatchWidget skillMatch={job.skillMatch} />
+          {/* Transparent Semantic Hybrid Skill Compatibility Matcher */}
+          <SkillMatchWidget skillMatch={job.skillMatch} jobId={job.id} />
 
           {/* About Company Widget */}
           <Card className="p-6 space-y-3.5">

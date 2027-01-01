@@ -20,6 +20,8 @@ import {
   verifyProfileSkills,
   getRecommendations,
   submitRecommendationFeedback,
+  getSkillGapAnalysis,
+  updateSkillGapProgress,
 } from '../controllers/student.controller.js'
 import { getStudentAnalytics } from '../controllers/analytics.controller.js'
 import { authenticateToken, requireRole } from '../middleware/auth.middleware.js'
@@ -29,6 +31,7 @@ import {
   updateProfileSchema,
   verifySkillsSchema,
   recommendationFeedbackSchema,
+  updateRoadmapSkillSchema,
 } from '../validators/student.validator.js'
 import { applyParsedProfileSchema } from '../validators/resumeParse.validator.js'
 
@@ -844,6 +847,117 @@ router.post(
   requireRole('student'),
   validateBody(recommendationFeedbackSchema),
   submitRecommendationFeedback
+)
+
+/**
+ * @openapi
+ * /api/student/skill-gap:
+ *   get:
+ *     operationId: getStudentSkillGapAnalysis
+ *     tags: [Students, Skills]
+ *     summary: Generate prioritized Skill Gap Analysis and prerequisite-ordered Learning Roadmap
+ *     description: Compares the authenticated student's verified normalized skills against either a specific active job (`jobId`) or top-N active jobs matching a target role (`role`), computes real market demand frequency, topologically orders missing skills and prerequisites, generates progressive milestones, and persists the roadmap.
+ *     x-required-role: student
+ *     security:
+ *       - bearerAuth: []
+ *       - accessTokenCookie: []
+ *     parameters:
+ *       - in: query
+ *         name: jobId
+ *         schema: { type: string }
+ *         description: Active job ID for job-level skill gap analysis.
+ *       - in: query
+ *         name: role
+ *         schema: { type: string }
+ *         description: Target role or domain (e.g., Frontend Developer, Backend Developer, Data Scientist) for role-level analysis.
+ *       - in: query
+ *         name: topN
+ *         schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+ *     responses:
+ *       '200':
+ *         description: Skill gap analysis and persisted learning roadmap returned.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     roadmap: { $ref: '#/components/schemas/LearningRoadmap' }
+ *                     supportedRoles:
+ *                       type: array
+ *                       items: { type: string }
+ *       '400':
+ *         $ref: '#/components/responses/BadRequest'
+ *       '401':
+ *         $ref: '#/components/responses/Unauthorized'
+ *       '403':
+ *         $ref: '#/components/responses/Forbidden'
+ *       '404':
+ *         $ref: '#/components/responses/NotFound'
+ */
+router.get('/skill-gap', authenticateToken, requireRole('student'), getSkillGapAnalysis)
+
+/**
+ * @openapi
+ * /api/student/skill-gap/{roadmapId}/skills/{slug}:
+ *   patch:
+ *     operationId: updateStudentRoadmapSkillProgress
+ *     tags: [Students, Skills]
+ *     summary: Update learning progress for a roadmap skill and optionally sync to StudentProfile
+ *     description: Updates the learning status (`pending`, `in_progress`, `completed`) of a skill on a roadmap owned by the authenticated student. When `syncToProfile` is true and the skill is `completed`, adds the canonical skill to the student's verified profile and triggers recommendation cache invalidation and embedding refresh.
+ *     x-required-role: student
+ *     security:
+ *       - bearerAuth: []
+ *       - accessTokenCookie: []
+ *         csrfTokenHeader: []
+ *     parameters:
+ *       - in: path
+ *         name: roadmapId
+ *         required: true
+ *         schema: { type: string }
+ *       - in: path
+ *         name: slug
+ *         required: true
+ *         schema: { type: string }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/UpdateRoadmapSkillRequest'
+ *     responses:
+ *       '200':
+ *         description: Learning progress updated.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 message: { type: string }
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     roadmap: { $ref: '#/components/schemas/LearningRoadmap' }
+ *                     profileSynced: { type: boolean }
+ *       '400':
+ *         $ref: '#/components/responses/BadRequest'
+ *       '401':
+ *         $ref: '#/components/responses/Unauthorized'
+ *       '403':
+ *         $ref: '#/components/responses/Forbidden'
+ *       '404':
+ *         $ref: '#/components/responses/NotFound'
+ */
+router.patch(
+  '/skill-gap/:roadmapId/skills/:slug',
+  authenticateToken,
+  requireRole('student'),
+  validateBody(updateRoadmapSkillSchema),
+  updateSkillGapProgress
 )
 
 export default router

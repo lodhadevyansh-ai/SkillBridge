@@ -8,6 +8,11 @@ import {
   invalidateStudentRecommendationCache,
 } from '../services/recommendationService.js'
 import {
+  generateSkillGapRoadmap,
+  updateRoadmapSkillProgress,
+  SUPPORTED_TARGET_ROLES,
+} from '../services/skillGapService.js'
+import {
   orchestrateResumeParse,
   getParseJobForUser,
   applyVerifiedParseJob,
@@ -518,5 +523,58 @@ export const submitRecommendationFeedback = asyncHandler(async (req, res) => {
     success: true,
     message: `Recommendation ${action} feedback recorded.`,
     data: feedback,
+  })
+})
+
+/**
+ * GET /api/student/skill-gap?jobId=&role=
+ * Generate (or update preserving progress) a prerequisite-ordered Skill Gap & Learning Roadmap.
+ */
+export const getSkillGapAnalysis = asyncHandler(async (req, res) => {
+  if (!req.user?.id) {
+    throw new AppError('Authentication required.', 401, 'UNAUTHORIZED')
+  }
+
+  const jobId = typeof req.query.jobId === 'string' ? req.query.jobId.trim() : null
+  const role = typeof req.query.role === 'string' ? req.query.role.trim() : null
+  const topN = req.query.topN ? Number.parseInt(req.query.topN, 10) : undefined
+
+  const roadmap = await generateSkillGapRoadmap(req.user.id, { jobId, role, topN })
+
+  return res.status(200).json({
+    success: true,
+    data: {
+      roadmap,
+      supportedRoles: SUPPORTED_TARGET_ROLES.map((r) => r.name),
+    },
+  })
+})
+
+/**
+ * PATCH /api/student/skill-gap/:roadmapId/skills/:slug
+ * Update learning progress for a skill on an owned roadmap and optionally sync completed skill to profile.
+ */
+export const updateSkillGapProgress = asyncHandler(async (req, res) => {
+  if (!req.user?.id) {
+    throw new AppError('Authentication required.', 401, 'UNAUTHORIZED')
+  }
+
+  const { roadmapId, slug } = req.params
+  const { status, syncToProfile = false } = req.body
+
+  const result = await updateRoadmapSkillProgress({
+    userId: req.user.id,
+    roadmapId,
+    skillSlug: slug,
+    status,
+    syncToProfile,
+  })
+
+  return res.status(200).json({
+    success: true,
+    message: result.profileSynced
+      ? 'Learning progress updated and skill synchronized to your verified profile.'
+      : 'Learning progress updated successfully.',
+    data: result,
   })
 })

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link, useInRouterContext } from 'react-router-dom'
 import {
   CheckCircle2,
   AlertCircle,
@@ -13,6 +14,7 @@ import {
   Briefcase,
   Layers,
   Cpu,
+  GitBranch,
 } from 'lucide-react'
 import { Badge } from '../ui/Badge'
 import { Card } from '../ui/Card'
@@ -76,12 +78,14 @@ function SubScoreBar({ label, weightLabel, score, unavailableText, icon: Icon, d
 
 export function SkillMatchWidget({
   skillMatch,
+  jobId = null,
   loading = false,
   error = '',
   missingProfile = false,
   className,
 }) {
   const [showBreakdown, setShowBreakdown] = useState(false)
+  const inRouter = useInRouterContext()
 
   if (loading) {
     return (
@@ -410,6 +414,29 @@ export function SkillMatchWidget({
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {/* Generate Learning Roadmap CTA (Student Job Context) */}
+      {jobId && (
+        <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+          {inRouter ? (
+            <Link
+              to={`/student/skill-gap?jobId=${encodeURIComponent(jobId)}`}
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors shadow-xs"
+            >
+              <GitBranch className="w-3.5 h-3.5" />
+              <span>Generate Learning Roadmap</span>
+            </Link>
+          ) : (
+            <a
+              href={`/student/skill-gap?jobId=${encodeURIComponent(jobId)}`}
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors shadow-xs"
+            >
+              <GitBranch className="w-3.5 h-3.5" />
+              <span>Generate Learning Roadmap</span>
+            </a>
+          )}
         </div>
       )}
 

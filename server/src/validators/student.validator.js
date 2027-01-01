@@ -66,3 +66,18 @@ export const recommendationFeedbackSchema = z
   })
   .strict()
 
+export const updateRoadmapSkillSchema = z
+  .object({
+    status: z
+      .enum(['pending', 'in_progress', 'completed'], {
+        errorMap: () => ({ message: 'Status must be one of: pending, in_progress, completed.' }),
+      })
+      .optional(),
+    syncToProfile: z.boolean().optional().default(false),
+  })
+  .strict()
+  .refine((data) => data.status !== undefined || data.syncToProfile === true, {
+    message: 'Provide a valid status or set syncToProfile to true.',
+    path: ['status'],
+  })
+
