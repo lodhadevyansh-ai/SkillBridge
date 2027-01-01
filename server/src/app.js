@@ -21,6 +21,7 @@ import applicationRoutes from './routes/application.routes.js'
 import recruiterRoutes from './routes/recruiter.routes.js'
 import pipelineRoutes from './routes/pipeline.routes.js'
 import assessmentRoutes from './routes/assessment.routes.js'
+import interviewRoutes from './routes/interview.routes.js'
 import adminRoutes from './routes/admin.routes.js'
 import notificationRoutes from './routes/notification.routes.js'
 import skillRoutes from './routes/skill.routes.js'
@@ -366,6 +367,9 @@ app.use('/api/notifications', notificationRoutes)
 
 // Assessments (Phase 3.4)
 app.use('/api/assessments', assessmentRoutes)
+
+// Interviews (Phase 3.5)
+app.use('/api/interviews', interviewRoutes)
 
 // Skill Taxonomy Search & Autocomplete
 app.use('/api/skills', skillRoutes)

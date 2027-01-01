@@ -50,6 +50,28 @@ vi.mock('recharts', async (importOriginal) => {
 })
 
 // Global Service Mocks to prevent any real HTTP calls during unit tests
+vi.mock('../services/interviewService', () => ({
+  interviewService: {
+    scheduleInterview: vi.fn().mockResolvedValue({
+      id: 'int_mock_1',
+      roundNumber: 1,
+      roundName: 'Technical Round',
+      scheduledAt: '2026-12-20T10:00:00.000Z',
+      durationMinutes: 45,
+      timezone: 'UTC',
+      mode: 'video',
+      status: 'scheduled',
+      rescheduleHistory: [],
+      feedback: null,
+    }),
+    getApplicationInterviews: vi.fn().mockResolvedValue([]),
+    getStudentInterviews: vi.fn().mockResolvedValue([]),
+    rescheduleInterview: vi.fn().mockResolvedValue({ id: 'int_mock_1', status: 'rescheduled' }),
+    submitFeedback: vi.fn().mockResolvedValue({ id: 'int_mock_1', status: 'completed' }),
+    downloadIcs: vi.fn().mockResolvedValue(true),
+  },
+}))
+
 vi.mock('../services/notificationService', () => ({
   notificationService: {
     getNotifications: vi.fn().mockResolvedValue(mockNotifications),

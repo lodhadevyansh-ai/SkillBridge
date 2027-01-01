@@ -1,5 +1,6 @@
 import { recruiterStore } from '../db/recruiterStore.js'
 import { pipelineStateMachine } from '../services/pipelineStateMachine.js'
+import { interviewService } from '../services/interviewService.js'
 import { pipelineService } from '../services/pipelineService.js'
 import { Application, StudentProfile } from '../models/index.js'
 import { APPLICATION_STATUS, normalizeApplicationStatus } from '../constants/applicationStatus.js'
@@ -513,7 +514,17 @@ export const scheduleInterview = asyncHandler(async (req, res) => {
   const recruiterId = req.user.id
   const authorName = req.user.fullName || req.user.name || 'Recruiter'
   const { id: applicationId } = req.params
-  const { interviewDate, interviewTime, interviewMode, meetingUrl, instructions } = req.body
+  const {
+    interviewDate,
+    interviewTime,
+    interviewMode,
+    meetingUrl,
+    instructions,
+    roundName,
+    durationMinutes,
+    timezone,
+    interviewers,
+  } = req.body
 
   if (!interviewDate || !interviewDate.trim()) {
     throw new AppError('Interview date is required', 400, 'VALIDATION_ERROR')
@@ -522,26 +533,55 @@ export const scheduleInterview = asyncHandler(async (req, res) => {
     throw new AppError('Interview time is required', 400, 'VALIDATION_ERROR')
   }
 
-  const updated = await recruiterStore.scheduleInterview(
-    recruiterId,
-    applicationId,
-    { interviewDate, interviewTime, interviewMode, meetingUrl, instructions },
-    authorName
-  )
+  let updated
+  let createdRound = null
+  if (isDatabaseConnected()) {
+    createdRound = await interviewService.scheduleLegacyRound(
+      recruiterId,
+      applicationId,
+      {
+        interviewDate,
+        interviewTime,
+        interviewMode,
+        meetingUrl,
+        instructions,
+        roundName,
+        durationMinutes,
+        timezone,
+        interviewers,
+      },
+      { fullName: authorName, email: req.user.email || '' }
+    )
+    updated = await recruiterStore.getCandidateById(recruiterId, applicationId)
+  } else {
+    updated = await recruiterStore.scheduleInterview(
+      recruiterId,
+      applicationId,
+      { interviewDate, interviewTime, interviewMode, meetingUrl, instructions },
+      authorName
+    )
+  }
 
-  auditLogger.log({
+  await auditLogger.log({
     actorId: recruiterId,
     actorRole: req.user.role,
     action: 'INTERVIEW_SCHEDULED',
     targetType: 'application',
     targetId: applicationId,
     ipAddress: req.ip,
-    metadata: { interviewDate, interviewTime, candidate: updated.candidateName },
+    metadata: {
+      interviewDate,
+      interviewTime,
+      interviewId: createdRound?.id || null,
+      roundNumber: createdRound?.roundNumber || 1,
+      candidate: updated.candidateName,
+    },
   })
 
   return res.status(200).json({
     success: true,
     data: updated,
+    interviewRound: createdRound,
     message: `Interview scheduled successfully for ${updated.candidateName}`,
   })
 })

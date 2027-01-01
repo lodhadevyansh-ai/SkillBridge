@@ -253,6 +253,20 @@ Recruiters and students share an end-to-end assessment lifecycle under `/api/ass
 - **Student Submission & Deadline Enforcement:** `GET /api/assessments/student` and `POST /api/assessments/submissions/:id/submit` (at `/student/assessments`) enforce inclusive server-time deadlines (`now <= dueAt`), automatically expire overdue assignments (`400 ASSESSMENT_DEADLINE_EXCEEDED`), block executable URL extensions, and prevent duplicate submissions.
 - **Rubric Grading & Optional Auto-Advance:** `PATCH /api/assessments/submissions/:id/grade` derives `passed = score >= passingScore` strictly server-side, stores rubric breakdowns and feedback, dispatches idempotent `assessmentAssigned` / `assessmentGraded` email + in-app notifications, and optionally advances passing candidates via `pipelineStateMachine` (preserving the grade with a clear warning if the pipeline transition is blocked).
 
+### Advanced Interview Management (Phase 3.5)
+Multi-round interviews are stored in the standalone `Interview` collection (`/api/interviews`) rather than overwriting a single embedded `Application.interview` object:
+- **Multi-Round Scheduling & Conflict Detection:** `POST /api/interviews` creates ordered rounds (`roundNumber`, `roundName`, UTC `scheduledAt`, `durationMinutes`, `timezone`, `mode`, `meetingLink`, `interviewers[]`) while preventing duplicate active rounds (`409 DUPLICATE_INTERVIEW_ROUND`) and overlapping recruiter/interviewer schedules (`409 INTERVIEW_SCHEDULE_CONFLICT` using `newStart < existingEnd && newEnd > existingStart`, excluding cancelled rounds).
+- **Rescheduling & History Preservation:** `PATCH /api/interviews/:id/reschedule` validates conflicts (excluding the moved interview), appends prior timestamps and reason to `rescheduleHistory[]`, updates status to `rescheduled`, and dispatches updated `.ics` calendar emails.
+- **Structured Scorecards & Student Privacy:** `POST /api/interviews/:id/feedback` records 1–5 rubric criteria (`Technical`, `Problem Solving`, `Communication`), `overallRating`, `recommendation` (`strong_hire | hire | neutral | no_hire`), and written summary. `GET /api/interviews/application/:applicationId` and `GET /api/interviews/student` strictly strip all internal recruiter feedback on the backend for student callers.
+- **RFC 5545 `.ics` Calendar Invites & Legacy Migration:** `GET /api/interviews/:id/ics` serves standards-compliant `text/calendar` invites (also attached to interview emails). Legacy `POST /api/recruiter/candidates/:id/interview` delegates cleanly to the `Interview` model. Migrate existing embedded records idempotently via:
+  ```bash
+  # Preview migration without writing
+  npm --prefix server run db:migrate:interviews -- --dry-run
+
+  # Execute idempotent migration (preserves original Application.interview)
+  npm --prefix server run db:migrate:interviews
+  ```
+
 ---
 
 ## Testing & Quality Assurance
@@ -261,7 +275,7 @@ SkillBridge uses **Vitest** with **V8 coverage enforcement** across both fronten
 
 ### Frontend Commands
 ```bash
-# Run frontend unit, component & integration tests (85 tests)
+# Run frontend unit, component & integration tests (88 tests)
 npm test
 
 # Run frontend tests with V8 coverage (enforces >= 70% line coverage)
@@ -276,7 +290,7 @@ npm run build
 
 ### Backend Commands
 ```bash
-# Run isolated backend Vitest suites against MongoMemoryReplSet (164 tests)
+# Run isolated backend Vitest suites against MongoMemoryReplSet (168 tests)
 npm --prefix server test
 
 # Run offline recommendation evaluation benchmark (Baseline vs Hybrid)

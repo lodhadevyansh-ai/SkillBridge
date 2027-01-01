@@ -16,4 +16,5 @@ export { LearningRoadmap } from './LearningRoadmap.js'
 export { HiringPipeline } from './HiringPipeline.js'
 export { Assessment } from './Assessment.js'
 export { AssessmentSubmission } from './AssessmentSubmission.js'
+export { Interview } from './Interview.js'
 

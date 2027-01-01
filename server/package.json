@@ -9,6 +9,7 @@
     "dev": "node --watch server.js",
     "db:migrate": "node src/db/migrateToMongo.js",
     "db:migrate:stages": "node src/db/migrations/001_normalize_application_stages.js",
+    "db:migrate:interviews": "node src/db/migrations/002_migrate_legacy_interviews.js",
     "db:seed-skills": "node src/db/seedSkills.js",
     "embeddings:backfill": "node src/scripts/backfillEmbeddings.js",
     "eval:recommendations": "node src/scripts/evaluateRecommendations.js",

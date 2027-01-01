@@ -40,6 +40,7 @@ import {
 } from '../../components/ui'
 import { KanbanBoard } from '../../components/recruiter/KanbanBoard'
 import { AssessmentManagerModal } from '../../components/recruiter/AssessmentManagerModal'
+import { InterviewRoundsPanel } from '../../components/recruiter/InterviewRoundsPanel'
 import { recruiterService } from '../../services/recruiterService'
 import {
   APPLICATION_STATUS,
@@ -866,6 +867,13 @@ export function RecruiterCandidates() {
                     )}
                   </div>
                 </Card>
+
+                {/* Phase 3.5: Multi-Round Interviews, Rescheduling & Structured Scorecards */}
+                <InterviewRoundsPanel
+                  key={selectedCandidate.id}
+                  applicationId={selectedCandidate.id}
+                  candidateName={selectedCandidate.candidateName}
+                />
 
                 {/* Resume Access Section */}
                 <Card className="p-6 space-y-4">

@@ -30,6 +30,7 @@ import {
 } from '../../components/ui'
 import { CareerActivityChart } from '../../components/charts/CareerActivityChart'
 import { studentService } from '../../services/studentService'
+import { interviewService } from '../../services/interviewService'
 import { useAuth } from '../../hooks/useAuth'
 
 // Fallback seed data if backend is starting up or temporarily offline
@@ -99,6 +100,8 @@ export function StudentDashboard() {
   const [recommendationMode, setRecommendationMode] = useState('personalized')
   const [recsError, setRecsError] = useState('')
   const [dismissNotice, setDismissNotice] = useState('')
+  const [upcomingRounds, setUpcomingRounds] = useState([])
+  const [downloadingIcsId, setDownloadingIcsId] = useState(null)
 
   // Fetch dashboard data & live personalized recommendations from backend API
   const refreshDashboard = async () => {
@@ -106,11 +109,17 @@ export function StudentDashboard() {
     setError(null)
     setRecsError('')
     try {
-      const [responseData, recRes] = await Promise.all([
+      const [responseData, recRes, interviewRounds] = await Promise.all([
         studentService.getDashboard(),
         studentService.getRecommendations({ limit: 4 }).catch(() => null),
+        interviewService.getStudentInterviews().catch(() => []),
       ])
       setData(responseData)
+      if (Array.isArray(interviewRounds)) {
+        setUpcomingRounds(
+          interviewRounds.filter((r) => r.status === 'scheduled' || r.status === 'rescheduled')
+        )
+      }
       if (recRes && Array.isArray(recRes.recommendations)) {
         setRecommendations(recRes.recommendations)
         setRecommendationMode(recRes.recommendationMode || 'personalized')
@@ -131,10 +140,16 @@ export function StudentDashboard() {
     Promise.all([
       studentService.getDashboard(),
       studentService.getRecommendations({ limit: 4 }).catch(() => null),
+      interviewService.getStudentInterviews().catch(() => []),
     ])
-      .then(([res, recRes]) => {
+      .then(([res, recRes, interviewRounds]) => {
         if (isMounted) {
           setData(res)
+          if (Array.isArray(interviewRounds)) {
+            setUpcomingRounds(
+              interviewRounds.filter((r) => r.status === 'scheduled' || r.status === 'rescheduled')
+            )
+          }
           if (recRes && Array.isArray(recRes.recommendations)) {
             setRecommendations(recRes.recommendations)
             setRecommendationMode(recRes.recommendationMode || 'personalized')
@@ -394,7 +409,41 @@ export function StudentDashboard() {
             )}
           </div>
 
-          <div className="pt-5 border-t border-slate-100 dark:border-slate-800">
+          <div className="pt-5 border-t border-slate-100 dark:border-slate-800 space-y-2">
+            {upcomingRounds.length > 0 && (
+              <div className="space-y-1.5" data-testid="dashboard-upcoming-rounds">
+                {upcomingRounds.slice(0, 2).map((round) => (
+                  <div
+                    key={round.id}
+                    className="p-2.5 rounded-lg bg-indigo-50/60 dark:bg-indigo-950/30 border border-indigo-200/70 dark:border-indigo-900/50 text-[11px] flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold text-slate-900 dark:text-white truncate">
+                        Round {round.roundNumber}: {round.roundName}
+                      </p>
+                      <p className="text-slate-500 dark:text-slate-400 truncate">
+                        {round.jobTitle || 'Interview'} · {round.durationMinutes || 45}m ({round.timezone || 'UTC'})
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={downloadingIcsId === round.id}
+                      onClick={async () => {
+                        setDownloadingIcsId(round.id)
+                        try {
+                          await interviewService.downloadIcs(round.id, round.roundNumber)
+                        } finally {
+                          setDownloadingIcsId(null)
+                        }
+                      }}
+                    >
+                      Add to Calendar (.ics)
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
             <Button
               variant="outline"
               size="sm"

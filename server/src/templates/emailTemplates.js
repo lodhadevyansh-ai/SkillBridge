@@ -2,6 +2,15 @@
  * Professional SkillBridge Responsive HTML Email Templates
  */
 
+function escapeHtml(value = '') {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
 const BASE_STYLES = `
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   color: #1E293B;
@@ -201,40 +210,65 @@ View application: ${trackingUrl}
     candidateName,
     role,
     company,
+    roundNumber = null,
+    roundName = '',
     interviewDate,
     interviewTime,
+    timezone = 'UTC',
+    durationMinutes = 45,
     interviewMode = 'Google Meet',
     meetingUrl,
     instructions,
     trackingUrl = 'http://localhost:5173/student/applications',
   }) {
-    const subject = `📅 Interview Scheduled: ${role} with ${company}`
+    const safeName = escapeHtml(candidateName || 'Candidate')
+    const safeRole = escapeHtml(role || 'your application')
+    const safeCompany = escapeHtml(company || 'SkillBridge')
+    const roundDisplay = roundName
+      ? `Round ${roundNumber || 1}: ${roundName}`
+      : roundNumber
+      ? `Round ${roundNumber}`
+      : ''
+    const safeRound = escapeHtml(roundDisplay)
+    const safeDate = escapeHtml(interviewDate || '')
+    const safeTime = escapeHtml(interviewTime || '')
+    const safeTz = escapeHtml(timezone || 'UTC')
+    const safeMode = escapeHtml(interviewMode || 'video')
+    const safeInstructions = escapeHtml(instructions || '')
+    const safeMeetingUrl = meetingUrl ? escapeHtml(meetingUrl) : ''
+
+    const subject = roundDisplay
+      ? `📅 Interview Scheduled (${roundDisplay}): ${role} with ${company}`
+      : `📅 Interview Scheduled: ${role} with ${company}`
 
     const html = wrapInEmailLayout(
-      subject,
+      escapeHtml(subject),
       `
       <h1 class="title">Interview Scheduled! 📅</h1>
       <p class="body-text">
-        Hi ${candidateName}, an interview round has been confirmed with <strong>${company}</strong> for the <strong>${role}</strong> position.
+        Hi ${safeName}, an interview round has been confirmed with <strong>${safeCompany}</strong> for the <strong>${safeRole}</strong> position.
       </p>
       <div class="info-box">
-        <div class="info-row"><span class="info-label">Date</span><span class="info-value">${interviewDate}</span></div>
-        <div class="info-row"><span class="info-label">Time</span><span class="info-value">${interviewTime}</span></div>
-        <div class="info-row"><span class="info-label">Format</span><span class="info-value">${interviewMode}</span></div>
-        ${meetingUrl ? `<div class="info-row"><span class="info-label">Meeting Room</span><span class="info-value"><a href="${meetingUrl}" style="color: #4F46E5;">Join Video Call</a></span></div>` : ''}
-        ${instructions ? `<div class="info-row"><span class="info-label">Preparation Instructions</span><span class="info-value">${instructions}</span></div>` : ''}
+        ${safeRound ? `<div class="info-row"><span class="info-label">Round</span><span class="info-value">${safeRound}</span></div>` : ''}
+        <div class="info-row"><span class="info-label">Date</span><span class="info-value">${safeDate}</span></div>
+        <div class="info-row"><span class="info-label">Time</span><span class="info-value">${safeTime} (${safeTz})</span></div>
+        <div class="info-row"><span class="info-label">Duration</span><span class="info-value">${Number(durationMinutes) || 45} minutes</span></div>
+        <div class="info-row"><span class="info-label">Format</span><span class="info-value">${safeMode}</span></div>
+        ${safeMeetingUrl ? `<div class="info-row"><span class="info-label">Meeting Room</span><span class="info-value"><a href="${safeMeetingUrl}" style="color: #4F46E5;">Join Meeting</a></span></div>` : ''}
+        ${safeInstructions ? `<div class="info-row"><span class="info-label">Preparation Instructions</span><span class="info-value">${safeInstructions}</span></div>` : ''}
       </div>
       <p class="body-text">
-        Please ensure you join 5 minutes early in a quiet setting with a working microphone and webcam.
+        A calendar invitation (.ics) is attached. Please join 5 minutes early in a quiet setting.
       </p>
-      <a href="${meetingUrl || trackingUrl}" class="btn">Join Interview Room →</a>
+      <a href="${safeMeetingUrl || escapeHtml(trackingUrl)}" class="btn">View Interview Details →</a>
       `
     )
 
-    const text = `Hi ${candidateName},
+    const text = `Hi ${candidateName || 'Candidate'},
 An interview has been scheduled for ${role} with ${company}.
-Date: ${interviewDate}
-Time: ${interviewTime}
+${roundDisplay ? `Round: ${roundDisplay}\n` : ''}Date: ${interviewDate}
+Time: ${interviewTime} (${timezone})
+Duration: ${Number(durationMinutes) || 45} minutes
 Format: ${interviewMode}
 Meeting Link: ${meetingUrl || 'See application dashboard'}
 ${instructions ? `Instructions: ${instructions}\n` : ''}
@@ -245,42 +279,72 @@ Track: ${trackingUrl}
   },
 
   /**
-   * 5. Interview Updates
+   * 5. Interview Updates / Reschedule
    */
   interviewUpdated({
     candidateName,
     role,
     company,
+    roundNumber = null,
+    roundName = '',
     interviewDate,
     interviewTime,
+    timezone = 'UTC',
+    durationMinutes = 45,
     interviewMode = 'Google Meet',
     meetingUrl,
     instructions,
+    reason = '',
     trackingUrl = 'http://localhost:5173/student/applications',
   }) {
-    const subject = `🔄 Interview Details Updated: ${role} at ${company}`
+    const safeName = escapeHtml(candidateName || 'Candidate')
+    const safeRole = escapeHtml(role || 'your application')
+    const safeCompany = escapeHtml(company || 'SkillBridge')
+    const roundDisplay = roundName
+      ? `Round ${roundNumber || 1}: ${roundName}`
+      : roundNumber
+      ? `Round ${roundNumber}`
+      : ''
+    const safeRound = escapeHtml(roundDisplay)
+    const safeDate = escapeHtml(interviewDate || '')
+    const safeTime = escapeHtml(interviewTime || '')
+    const safeTz = escapeHtml(timezone || 'UTC')
+    const safeMode = escapeHtml(interviewMode || 'video')
+    const safeInstructions = escapeHtml(instructions || '')
+    const safeReason = escapeHtml(reason || '')
+    const safeMeetingUrl = meetingUrl ? escapeHtml(meetingUrl) : ''
+
+    const subject = roundDisplay
+      ? `🔄 Interview Rescheduled (${roundDisplay}): ${role} at ${company}`
+      : `🔄 Interview Details Updated: ${role} at ${company}`
 
     const html = wrapInEmailLayout(
-      subject,
+      escapeHtml(subject),
       `
       <h1 class="title">Interview Details Updated 🔄</h1>
       <p class="body-text">
-        Hi ${candidateName}, the scheduling details for your upcoming interview for <strong>${role}</strong> with <strong>${company}</strong> have been revised.
+        Hi ${safeName}, the scheduling details for your upcoming interview for <strong>${safeRole}</strong> with <strong>${safeCompany}</strong> have been revised.
       </p>
       <div class="info-box">
-        <div class="info-row"><span class="info-label">Revised Date</span><span class="info-value">${interviewDate}</span></div>
-        <div class="info-row"><span class="info-label">Revised Time</span><span class="info-value">${interviewTime}</span></div>
-        <div class="info-row"><span class="info-label">Format</span><span class="info-value">${interviewMode}</span></div>
-        ${meetingUrl ? `<div class="info-row"><span class="info-label">Meeting URL</span><span class="info-value"><a href="${meetingUrl}" style="color: #4F46E5;">Join Meeting</a></span></div>` : ''}
-        ${instructions ? `<div class="info-row"><span class="info-label">Updated Notes</span><span class="info-value">${instructions}</span></div>` : ''}
+        ${safeRound ? `<div class="info-row"><span class="info-label">Round</span><span class="info-value">${safeRound}</span></div>` : ''}
+        <div class="info-row"><span class="info-label">Revised Date</span><span class="info-value">${safeDate}</span></div>
+        <div class="info-row"><span class="info-label">Revised Time</span><span class="info-value">${safeTime} (${safeTz})</span></div>
+        <div class="info-row"><span class="info-label">Duration</span><span class="info-value">${Number(durationMinutes) || 45} minutes</span></div>
+        <div class="info-row"><span class="info-label">Format</span><span class="info-value">${safeMode}</span></div>
+        ${safeReason ? `<div class="info-row"><span class="info-label">Reason</span><span class="info-value">${safeReason}</span></div>` : ''}
+        ${safeMeetingUrl ? `<div class="info-row"><span class="info-label">Meeting URL</span><span class="info-value"><a href="${safeMeetingUrl}" style="color: #4F46E5;">Join Meeting</a></span></div>` : ''}
+        ${safeInstructions ? `<div class="info-row"><span class="info-label">Updated Notes</span><span class="info-value">${safeInstructions}</span></div>` : ''}
       </div>
-      <a href="${meetingUrl || trackingUrl}" class="btn">View Updated Interview →</a>
+      <p class="body-text">
+        An updated calendar invitation (.ics) is attached to this email.
+      </p>
+      <a href="${safeMeetingUrl || escapeHtml(trackingUrl)}" class="btn">View Updated Interview →</a>
       `
     )
 
-    const text = `Hi ${candidateName},
-Your interview for ${role} at ${company} was updated to ${interviewDate} at ${interviewTime} (${interviewMode}).
-Meeting Link: ${meetingUrl || trackingUrl}
+    const text = `Hi ${candidateName || 'Candidate'},
+Your interview${roundDisplay ? ` (${roundDisplay})` : ''} for ${role} at ${company} was updated to ${interviewDate} at ${interviewTime} (${timezone}, ${Number(durationMinutes) || 45} min, ${interviewMode}).
+${reason ? `Reason: ${reason}\n` : ''}Meeting Link: ${meetingUrl || trackingUrl}
 - SkillBridge Team`
 
     return { subject, html, text }

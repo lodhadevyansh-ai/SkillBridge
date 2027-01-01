@@ -27,6 +27,7 @@ import {
   Skeleton,
 } from '../../components/ui'
 import { applicationService } from '../../services/applicationService'
+import { interviewService } from '../../services/interviewService'
 import { useDebounce } from '../../hooks/useDebounce'
 import {
   APPLICATION_STATUS,
@@ -65,6 +66,46 @@ export function StudentApplications() {
   const [withdrawalReason, setWithdrawalReason] = useState('')
   const [withdrawing, setWithdrawing] = useState(false)
   const [actionSuccessMessage, setActionSuccessMessage] = useState(null)
+  const [applicationInterviews, setApplicationInterviews] = useState([])
+  const [interviewsLoading, setInterviewsLoading] = useState(false)
+  const [interviewsError, setInterviewsError] = useState('')
+  const [downloadingIcsId, setDownloadingIcsId] = useState(null)
+
+  useEffect(() => {
+    if (!selectedApp?.id) return undefined
+    let active = true
+    interviewService
+      .getApplicationInterviews(selectedApp.id)
+      .then((rounds) => {
+        if (active) {
+          setApplicationInterviews(Array.isArray(rounds) ? rounds : [])
+          setInterviewsError('')
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setApplicationInterviews([])
+          setInterviewsError('Unable to load interview rounds for this application.')
+        }
+      })
+      .finally(() => {
+        if (active) setInterviewsLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [selectedApp?.id])
+
+  const handleDownloadInterviewIcs = async (round) => {
+    setDownloadingIcsId(round.id)
+    try {
+      await interviewService.downloadIcs(round.id, round.roundNumber)
+    } catch (err) {
+      setInterviewsError(err.message || 'Unable to download calendar invite.')
+    } finally {
+      setDownloadingIcsId(null)
+    }
+  }
 
   // Fetch applications from backend
   const loadApplications = async () => {
@@ -657,6 +698,94 @@ export function StudentApplications() {
               </div>
             </div>
           )}
+
+          {/* Phase 3.5: Multi-Round Interview Schedule (Student-safe: no recruiter feedback) */}
+          <div
+            className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5"
+            data-testid="student-interview-rounds"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
+                <Video className="w-4 h-4 text-indigo-500" />
+                <span>Scheduled Interview Rounds ({applicationInterviews.length})</span>
+              </div>
+            </div>
+
+            {interviewsError && (
+              <div role="alert" className="text-xs text-red-600 dark:text-red-300">
+                {interviewsError}
+              </div>
+            )}
+
+            {interviewsLoading ? (
+              <p className="text-xs text-slate-400">Loading interview schedule...</p>
+            ) : applicationInterviews.length === 0 ? (
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                No interview rounds scheduled yet for this application.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {applicationInterviews.map((round) => (
+                  <div
+                    key={round.id}
+                    data-testid={`student-interview-card-${round.roundNumber}`}
+                    className="p-3.5 rounded-xl border border-indigo-200/70 dark:border-indigo-900/50 bg-indigo-50/40 dark:bg-indigo-950/20 text-xs space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-slate-900 dark:text-white">
+                        Round {round.roundNumber}: {round.roundName}
+                      </span>
+                      <Badge variant={round.status === 'cancelled' ? 'destructive' : 'interview'}>
+                        {round.status}
+                      </Badge>
+                    </div>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                      {round.scheduledAt
+                        ? new Date(round.scheduledAt).toLocaleString('en-US', {
+                            year: 'numeric',
+                            month: 'short',
+                            day: '2-digit',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                            timeZone: round.timezone || 'UTC',
+                          })
+                        : 'TBD'}{' '}
+                      ({round.timezone || 'UTC'}) · {round.durationMinutes || 45} min · {round.mode}
+                    </p>
+                    {round.instructions && (
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {round.instructions}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      {round.meetingLink && (
+                        <a
+                          href={round.meetingLink}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                          <span>Join Meeting</span>
+                        </a>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        leftIcon={Download}
+                        disabled={downloadingIcsId === round.id}
+                        onClick={() => handleDownloadInterviewIcs(round)}
+                      >
+                        {downloadingIcsId === round.id
+                          ? 'Downloading...'
+                          : 'Add to Calendar (.ics)'}
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </Card>
       )}
 

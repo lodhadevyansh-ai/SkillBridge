@@ -20,6 +20,7 @@ import {
   HiringPipeline,
   Assessment,
   AssessmentSubmission,
+  Interview,
 } from '../models/index.js'
 
 export const REGISTERED_MODELS = [
@@ -41,6 +42,7 @@ export const REGISTERED_MODELS = [
   HiringPipeline,
   Assessment,
   AssessmentSubmission,
+  Interview,
 ]
 
 /**

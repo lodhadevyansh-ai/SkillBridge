@@ -69,7 +69,7 @@ export const emailService = {
   /**
    * Send an email via Resend API with MongoDB EmailLog persistence, deduplication, and error containment
    */
-  async sendEmail({ to, subject, html, text, idempotencyKey = null, metadata = {} }) {
+  async sendEmail({ to, subject, html, text, attachments = [], idempotencyKey = null, metadata = {} }) {
     if (!to || !subject || (!html && !text)) {
       return {
         success: false,
@@ -95,6 +95,17 @@ export const emailService = {
     const apiKey = process.env.RESEND_API_KEY
     const fromAddress = process.env.EMAIL_FROM || 'SkillBridge <notifications@skillbridge.io>'
     const recipients = Array.isArray(to) ? to : [to]
+    const normalizedAttachments = Array.isArray(attachments)
+      ? attachments
+          .filter((a) => a && a.filename && a.content !== undefined)
+          .map((a) => ({
+            filename: a.filename,
+            content: Buffer.isBuffer(a.content)
+              ? a.content.toString('base64')
+              : Buffer.from(String(a.content), 'utf8').toString('base64'),
+            content_type: a.contentType || 'application/octet-stream',
+          }))
+      : []
 
     const record = {
       id: `email-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
@@ -103,7 +114,12 @@ export const emailService = {
       subject,
       idempotencyKey: idempotencyKey || null,
       timestamp: new Date().toISOString(),
-      metadata,
+      metadata: {
+        ...metadata,
+        ...(normalizedAttachments.length > 0
+          ? { attachmentFilenames: normalizedAttachments.map((a) => a.filename) }
+          : {}),
+      },
     }
 
     // 2. Deliver via Resend if a real production API key is provided
@@ -112,19 +128,21 @@ export const emailService = {
 
     if (apiKey && apiKey.startsWith('re_') && !isMockOrDemoKey) {
       try {
+        const resendPayload = {
+          from: fromAddress,
+          to: recipients,
+          subject,
+          html,
+          text,
+          ...(normalizedAttachments.length > 0 ? { attachments: normalizedAttachments } : {}),
+        }
         const response = await fetch('https://api.resend.com/emails', {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${apiKey}`,
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({
-            from: fromAddress,
-            to: recipients,
-            subject,
-            html,
-            text,
-          }),
+          body: JSON.stringify(resendPayload),
         })
 
         const resData = await response.json()
@@ -269,30 +287,134 @@ export const emailService = {
     email,
     role,
     company,
+    roundNumber,
+    roundName,
     interviewDate,
     interviewTime,
+    timezone,
+    durationMinutes,
     interviewMode,
     meetingUrl,
     instructions,
+    reason,
     applicationId,
+    icsContent = null,
+    interviewId = null,
   }) {
     const tpl = emailTemplates.interviewUpdated({
       candidateName,
       role,
       company,
+      roundNumber,
+      roundName,
       interviewDate,
       interviewTime,
+      timezone,
+      durationMinutes,
       interviewMode,
       meetingUrl,
       instructions,
+      reason,
     })
+    const attachments = icsContent
+      ? [
+          {
+            filename: `interview-${interviewId || applicationId || 'invite'}.ics`,
+            content: icsContent,
+            contentType: 'text/calendar; charset=utf-8; method=REQUEST',
+          },
+        ]
+      : []
     return this.sendEmail({
       to: email,
       subject: tpl.subject,
       html: tpl.html,
       text: tpl.text,
-      idempotencyKey: `interview-update-${applicationId}-${interviewDate}-${interviewTime}`,
-      metadata: { type: 'interview_updated', applicationId, interviewDate },
+      attachments,
+      idempotencyKey: `interview-update-${interviewId || applicationId}-${interviewDate}-${interviewTime}-${email}`,
+      metadata: { type: 'interview_updated', applicationId, interviewId, interviewDate },
+    })
+  },
+
+  async sendInterviewRoundEmail({
+    isReschedule = false,
+    to,
+    recipientName,
+    role,
+    company,
+    roundNumber,
+    roundName,
+    interviewDate,
+    interviewTime,
+    timezone = 'UTC',
+    durationMinutes = 45,
+    interviewMode = 'video',
+    meetingUrl = '',
+    instructions = '',
+    reason = '',
+    applicationId,
+    interviewId,
+    icsContent = null,
+  }) {
+    if (!to) return { success: false, skipped: true, reason: 'No recipient email' }
+    const baseUrl = process.env.CLIENT_URL || process.env.FRONTEND_URL || 'http://localhost:5173'
+    const trackingUrl = `${baseUrl.replace(/\/$/, '')}/student/applications`
+    const tpl = isReschedule
+      ? emailTemplates.interviewUpdated({
+          candidateName: recipientName,
+          role,
+          company,
+          roundNumber,
+          roundName,
+          interviewDate,
+          interviewTime,
+          timezone,
+          durationMinutes,
+          interviewMode,
+          meetingUrl,
+          instructions,
+          reason,
+          trackingUrl,
+        })
+      : emailTemplates.interviewScheduled({
+          candidateName: recipientName,
+          role,
+          company,
+          roundNumber,
+          roundName,
+          interviewDate,
+          interviewTime,
+          timezone,
+          durationMinutes,
+          interviewMode,
+          meetingUrl,
+          instructions,
+          trackingUrl,
+        })
+
+    const attachments = icsContent
+      ? [
+          {
+            filename: `interview-${interviewId || 'invite'}.ics`,
+            content: icsContent,
+            contentType: 'text/calendar; charset=utf-8; method=REQUEST',
+          },
+        ]
+      : []
+
+    return this.sendEmail({
+      to,
+      subject: tpl.subject,
+      html: tpl.html,
+      text: tpl.text,
+      attachments,
+      idempotencyKey: `interview-${isReschedule ? 'resched' : 'sched'}-${interviewId}-${interviewDate}-${interviewTime}-${to}`,
+      metadata: {
+        type: isReschedule ? 'interview_rescheduled' : 'interview_scheduled',
+        applicationId,
+        interviewId,
+        roundNumber,
+      },
     })
   },
 
