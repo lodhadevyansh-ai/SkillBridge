@@ -221,6 +221,19 @@ SkillBridge includes both an **offline IR evaluation suite** and an **online eng
 - **Online Telemetry API (`GET /api/admin/analytics/recommendations?range=7d|30d|90d|all`):** Admin-only MongoDB `$facet` aggregation over `RecommendationFeedback` (reusing the `{ createdAt: -1, action: 1 }` index) returning impressions, clicks, saves, applications, dismissals, safe zero-guarded CTR/save/conversion/dismiss rates, rank-position engagement, and daily time-series trends.
 - **Admin Reports UI (`src/pages/admin/AdminReports.jsx`):** Dedicated **"Recommendation Quality"** section with `7D | 30D | 90D | All Time` filters, 5 live KPI cards, daily trend & rank-position Recharts visualizations, and honest loading, empty, and error states.
 
+### Advanced Recruitment Pipeline (Phase 3.1)
+SkillBridge enforces a validated 8-stage recruitment state machine plus candidate-initiated withdrawal (`applied`, `screening`, `shortlisted`, `assessment`, `interview`, `offer`, `hired`, `rejected`, `withdrawn`):
+- **State Machine (`server/src/services/pipelineStateMachine.js`):** Validates every stage transition against `ALLOWED_TRANSITIONS` (returning HTTP `400` with `code: INVALID_STAGE_TRANSITION` on violations), requires a rejection reason (`>= 3` chars), protects terminal stages (`hired`, `rejected` require `overrideTerminal: true` + reason `>= 5` chars; candidate-initiated `withdrawn` cannot be overwritten by recruiters), validates optional `offerDetails`, appends to `Application.stageHistory`, and atomically updates `Job.stageCounts` + `shortlistedCount` inside MongoDB transactions.
+- **Bulk Stage API (`POST /api/recruiter/candidates/bulk-stage`):** Atomically transitions up to `50` owned applications in a single transaction. If any application fails ownership or transition validation, the entire batch is aborted with zero partial updates.
+- **Legacy Status Migration:** Before migrating production data, create a MongoDB Atlas backup/snapshot, then run:
+  ```bash
+  # Preview changes without writing to MongoDB
+  npm --prefix server run db:migrate:stages -- --dry-run
+
+  # Execute idempotent migration
+  npm --prefix server run db:migrate:stages
+  ```
+
 ---
 
 ## Testing & Quality Assurance
@@ -229,7 +242,7 @@ SkillBridge uses **Vitest** with **V8 coverage enforcement** across both fronten
 
 ### Frontend Commands
 ```bash
-# Run frontend unit, component & integration tests (70 tests)
+# Run frontend unit, component & integration tests (74 tests)
 npm test
 
 # Run frontend tests with V8 coverage (enforces >= 70% line coverage)
@@ -244,7 +257,7 @@ npm run build
 
 ### Backend Commands
 ```bash
-# Run isolated backend Vitest suites against MongoMemoryReplSet (145 tests)
+# Run isolated backend Vitest suites against MongoMemoryReplSet (154 tests)
 npm --prefix server test
 
 # Run offline recommendation evaluation benchmark (Baseline vs Hybrid)

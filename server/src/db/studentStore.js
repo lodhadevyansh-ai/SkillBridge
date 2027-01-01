@@ -5,6 +5,10 @@ import { isDatabaseConnected, assertProductionDatabase } from '../config/databas
 import { AppError } from '../utils/AppError.js'
 import { runInTransaction } from '../utils/withTransaction.js'
 import {
+  validateTransition,
+  applyJobStageCounterDelta,
+} from '../services/pipelineStateMachine.js'
+import {
   APPLICATION_STATUS,
   normalizeApplicationStatus,
   getApplicationStatusLabel,
@@ -119,7 +123,7 @@ function formatDateGB(dateInput = new Date()) {
 
 function mapApplicationDocToStudentView(doc) {
   if (!doc) return null
-  const canonicalStatus = normalizeApplicationStatus(doc.status) || APPLICATION_STATUS.IN_REVIEW
+  const canonicalStatus = normalizeApplicationStatus(doc.status) || APPLICATION_STATUS.APPLIED
   const appliedOn = doc.appliedOn || formatDateGB(doc.appliedAt || doc.createdAt || new Date())
   const history = Array.isArray(doc.history) && doc.history.length > 0
     ? doc.history
@@ -137,8 +141,13 @@ function mapApplicationDocToStudentView(doc) {
     company: doc.company || '',
     logo: doc.logo || (doc.company ? doc.company[0] : 'S'),
     appliedOn,
+    appliedAt: doc.appliedAt ? new Date(doc.appliedAt).toISOString() : null,
     status: canonicalStatus,
+    currentStageId: doc.currentStageId || canonicalStatus,
     statusLabel: doc.statusLabel || getApplicationStatusLabel(canonicalStatus),
+    rejectionReason: doc.rejectionReason || null,
+    hiredAt: doc.hiredAt ? new Date(doc.hiredAt).toISOString() : null,
+    offerDetails: doc.offerDetails || null,
     latestUpdate: doc.latestUpdate || `Status: ${getApplicationStatusLabel(canonicalStatus)}`,
     matchScore: doc.matchScore ?? 90,
     stipend: doc.stipend || 'Competitive',
@@ -148,6 +157,7 @@ function mapApplicationDocToStudentView(doc) {
     portfolioUrl: doc.portfolioUrl || null,
     phone: doc.phone || doc.studentPhone || null,
     interview: doc.interview || null,
+    stageHistory: Array.isArray(doc.stageHistory) ? doc.stageHistory : [],
     timeline: doc.timeline || [],
     history,
     createdAt: doc.createdAt ? new Date(doc.createdAt).toISOString() : new Date().toISOString(),
@@ -203,7 +213,7 @@ export const studentStore = {
     const totalAppsCount = studentApps.length
     const inReviewCount = studentApps.filter(
       (a) =>
-        a.status === APPLICATION_STATUS.IN_REVIEW ||
+        a.status === APPLICATION_STATUS.SCREENING ||
         a.status === APPLICATION_STATUS.APPLIED ||
         a.status === APPLICATION_STATUS.SHORTLISTED
     ).length
@@ -348,7 +358,7 @@ export const studentStore = {
     } else {
       apps = (memoryData.applications[studentId] || []).map((a) => ({
         ...a,
-        status: normalizeApplicationStatus(a.status) || APPLICATION_STATUS.IN_REVIEW,
+        status: normalizeApplicationStatus(a.status) || APPLICATION_STATUS.APPLIED,
       }))
     }
 
@@ -414,26 +424,42 @@ export const studentStore = {
           if (!doc) {
             throw new AppError(`Application with ID '${applicationId}' was not found.`, 404, 'RESOURCE_NOT_FOUND')
           }
-          const prevStatus = normalizeApplicationStatus(doc.status)
+          const prevStatus = normalizeApplicationStatus(doc.status) || APPLICATION_STATUS.APPLIED
           if (prevStatus === APPLICATION_STATUS.WITHDRAWN) {
             throw new AppError('This application has already been withdrawn.', 400, 'ALREADY_WITHDRAWN')
           }
 
+          const validation = validateTransition({
+            fromStage: prevStatus,
+            toStage: APPLICATION_STATUS.WITHDRAWN,
+            actorRole: 'student',
+            reason: withdrawnReason,
+          })
+
+          const now = new Date()
           doc.status = APPLICATION_STATUS.WITHDRAWN
+          doc.currentStageId = APPLICATION_STATUS.WITHDRAWN
+          if (!Array.isArray(doc.stageHistory)) doc.stageHistory = []
+          doc.stageHistory.push({
+            fromStage: prevStatus,
+            toStage: APPLICATION_STATUS.WITHDRAWN,
+            changedBy: String(studentId),
+            actorRole: 'student',
+            reason: validation.sanitizedReason,
+            overrideTerminal: false,
+            timestamp: now,
+          })
           doc.timeline.push({
             status: 'Withdrawn',
             date: today,
-            note: withdrawnReason,
+            note: validation.sanitizedReason,
           })
           await doc.save({ session })
 
           // Atomically adjust Job counters without allowing negative values
           const jobDoc = await Job.findOne({ id: doc.jobId }).session(session)
           if (jobDoc) {
-            jobDoc.applicantsCount = Math.max(0, (jobDoc.applicantsCount || 0) - 1)
-            if (prevStatus === APPLICATION_STATUS.SHORTLISTED) {
-              jobDoc.shortlistedCount = Math.max(0, (jobDoc.shortlistedCount || 0) - 1)
-            }
+            applyJobStageCounterDelta(jobDoc, prevStatus, APPLICATION_STATUS.WITHDRAWN)
             await jobDoc.save({ session })
           }
 
@@ -502,7 +528,7 @@ export const studentStore = {
     return {
       total: all.length,
       underReview: all.filter(
-        (a) => a.status === APPLICATION_STATUS.IN_REVIEW || a.status === APPLICATION_STATUS.APPLIED
+        (a) => a.status === APPLICATION_STATUS.SCREENING || a.status === APPLICATION_STATUS.APPLIED
       ).length,
       shortlisted: all.filter((a) => a.status === APPLICATION_STATUS.SHORTLISTED).length,
       interviews: all.filter((a) => a.status === APPLICATION_STATUS.INTERVIEW).length,
@@ -534,7 +560,7 @@ export const studentStore = {
     return {
       totalApplications: studentApps.length,
       underReview: studentApps.filter(
-        (a) => a.status === APPLICATION_STATUS.IN_REVIEW || a.status === APPLICATION_STATUS.APPLIED
+        (a) => a.status === APPLICATION_STATUS.SCREENING || a.status === APPLICATION_STATUS.APPLIED
       ).length,
       shortlisted: studentApps.filter((a) => a.status === APPLICATION_STATUS.SHORTLISTED).length,
       interviews: studentApps.filter((a) => a.status === APPLICATION_STATUS.INTERVIEW).length,
@@ -626,9 +652,10 @@ export const studentStore = {
       company: job.company,
       logo: job.logo || (job.company ? job.company[0] : 'S'),
       appliedOn: today,
-      status: APPLICATION_STATUS.IN_REVIEW,
-      statusLabel: getApplicationStatusLabel(APPLICATION_STATUS.IN_REVIEW),
-      latestUpdate: 'Application submitted · Under initial screening',
+      status: APPLICATION_STATUS.APPLIED,
+      currentStageId: APPLICATION_STATUS.APPLIED,
+      statusLabel: getApplicationStatusLabel(APPLICATION_STATUS.APPLIED),
+      latestUpdate: 'Application submitted · Awaiting recruiter review',
       matchScore: job.matchScore || 90,
       stipend: job.stipend || 'Competitive',
       resumeName: payload.resumeName || 'Resume.pdf',
@@ -673,8 +700,20 @@ export const studentStore = {
                 company: job.company,
                 resumeUrl: payload.resumeUrl || '',
                 resumeName: payload.resumeName || 'Resume.pdf',
-                status: APPLICATION_STATUS.IN_REVIEW,
+                status: APPLICATION_STATUS.APPLIED,
+                currentStageId: APPLICATION_STATUS.APPLIED,
                 appliedAt: new Date(),
+                stageHistory: [
+                  {
+                    fromStage: null,
+                    toStage: APPLICATION_STATUS.APPLIED,
+                    changedBy: String(studentId),
+                    actorRole: 'student',
+                    reason: `Submitted with ${payload.resumeName || 'primary resume'}`,
+                    overrideTerminal: false,
+                    timestamp: new Date(),
+                  },
+                ],
                 timeline: newApp.timeline,
                 notes: [],
                 interview: null,
@@ -683,7 +722,11 @@ export const studentStore = {
             { session }
           )
 
-          await Job.updateOne({ id: job.id }, { $inc: { applicantsCount: 1 } }, { session })
+          await Job.updateOne(
+            { id: job.id },
+            { $inc: { applicantsCount: 1, 'stageCounts.applied': 1 } },
+            { session }
+          )
 
           await notificationStore.createNotification({
             userId: studentId,

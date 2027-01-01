@@ -218,8 +218,8 @@ const LINEAR_APPLICATIONS = [
     jobId: 'job-17',
     appliedDate: '25 Oct 2026',
     matchScore: 91,
-    stage: 'in-review',
-    stageLabel: 'In review',
+    stage: 'screening',
+    stageLabel: 'Resume Screening',
     skills: ['React', 'JavaScript', 'CSS'],
     resumeUrl: 'https://res.cloudinary.com/skillbridge/raw/upload/v1730485920/resumes/cand-6/Kabir_Sen_Resume.pdf',
   },
@@ -236,8 +236,8 @@ const LINEAR_APPLICATIONS = [
     jobId: 'job-17',
     appliedDate: '26 Oct 2026',
     matchScore: 89,
-    stage: 'in-review',
-    stageLabel: 'In review',
+    stage: 'screening',
+    stageLabel: 'Resume Screening',
     skills: ['Vue.js', 'React', 'JavaScript'],
     resumeUrl: 'https://res.cloudinary.com/skillbridge/raw/upload/v1730485920/resumes/cand-7/Devika_Nair_Resume.pdf',
   },
@@ -352,7 +352,13 @@ function mapApplicationDocToCandidate(doc) {
     company: doc.company || '',
     appliedDate,
     stage,
+    status: stage,
+    currentStageId: doc.currentStageId || stage,
     stageLabel,
+    rejectionReason: doc.rejectionReason || null,
+    hiredAt: doc.hiredAt || null,
+    offerDetails: doc.offerDetails || null,
+    stageHistory: Array.isArray(doc.stageHistory) ? doc.stageHistory : [],
     headline: doc.headline || `${doc.roleApplied || doc.jobTitle || 'Role'} Candidate`,
     college: doc.college || 'Engineering & Design Institute',
     graduationYear: doc.graduationYear || 2026,
@@ -1096,7 +1102,7 @@ export const recruiterStore = {
     const interviewApps = recruiterApps.filter((a) => a.stage === APPLICATION_STATUS.INTERVIEW)
     const interviewsCount = interviewApps.length
     const inReviewCount = recruiterApps.filter(
-      (a) => a.stage === APPLICATION_STATUS.IN_REVIEW || a.stage === APPLICATION_STATUS.APPLIED
+      (a) => a.stage === APPLICATION_STATUS.SCREENING || a.stage === APPLICATION_STATUS.APPLIED
     ).length
     const offerCount = recruiterApps.filter(
       (a) => a.stage === APPLICATION_STATUS.OFFER || a.stage === APPLICATION_STATUS.HIRED
@@ -1213,7 +1219,7 @@ export const recruiterStore = {
       [APPLICATION_STATUS.INTERVIEW]: 'Interview round scheduled.',
       [APPLICATION_STATUS.OFFER]: 'Offer extended to candidate.',
       [APPLICATION_STATUS.HIRED]: 'Candidate hired for the role.',
-      [APPLICATION_STATUS.IN_REVIEW]: 'Application marked for technical review.',
+      [APPLICATION_STATUS.SCREENING]: 'Application marked for resume screening.',
       [APPLICATION_STATUS.APPLIED]: 'Application status reset to Applied.',
     }
     const entryNote =
@@ -1287,6 +1293,7 @@ export const recruiterStore = {
       const data = getMemoryData()
       const app = await this._verifyCandidateOwnership(data, recruiterId, applicationId)
       app.stage = canonicalStage
+      app.status = canonicalStage
       app.stageLabel = stageLabel
       if (!Array.isArray(app.statusHistory)) app.statusHistory = []
       app.statusHistory.push({

@@ -14,6 +14,7 @@ import {
   getRecruiterCandidates,
   getRecruiterCandidateById,
   updateCandidateStage,
+  bulkUpdateStage,
   scheduleInterview,
   addCandidateNote,
 } from '../controllers/recruiter.controller.js'
@@ -23,6 +24,7 @@ import { validateBody } from '../middleware/validate.middleware.js'
 import { createJobSchema, updateJobSchema } from '../validators/job.validator.js'
 import {
   updateCandidateStageSchema,
+  bulkUpdateStageSchema,
   scheduleInterviewSchema,
   addNoteSchema,
 } from '../validators/recruiter.validator.js'
@@ -552,6 +554,64 @@ router.get('/applications', authenticateToken, requireRole('recruiter'), getRecr
  *       '404':
  *         $ref: '#/components/responses/NotFound'
  */
+/**
+ * @openapi
+ * /api/recruiter/candidates/bulk-stage:
+ *   post:
+ *     operationId: bulkUpdateRecruiterCandidateStage
+ *     tags: [Recruiters, Applications]
+ *     summary: Atomically transition multiple selected candidates to a new pipeline stage
+ *     description: Validates recruiter ownership and state-machine transition rules for EVERY application before applying changes inside a single MongoDB transaction. Rejects the entire batch with HTTP 400 (`INVALID_STAGE_TRANSITION`) or HTTP 403 (`FORBIDDEN`) if any application fails validation (zero partial updates).
+ *     x-required-role: recruiter
+ *     security:
+ *       - bearerAuth: []
+ *       - accessTokenCookie: []
+ *         csrfTokenHeader: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/BulkUpdateStageRequest'
+ *     responses:
+ *       '200':
+ *         description: Batch stage transition committed atomically.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 message: { type: string }
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     updatedCount: { type: integer, example: 3 }
+ *                     stage: { type: string, example: 'interview' }
+ *                     stageLabel: { type: string, example: 'Interview' }
+ *                     updatedApplicationIds:
+ *                       type: array
+ *                       items: { type: string }
+ *                     applications:
+ *                       type: array
+ *                       items: { $ref: '#/components/schemas/Application' }
+ *       '400':
+ *         $ref: '#/components/responses/BadRequest'
+ *       '401':
+ *         $ref: '#/components/responses/Unauthorized'
+ *       '403':
+ *         $ref: '#/components/responses/Forbidden'
+ *       '404':
+ *         $ref: '#/components/responses/NotFound'
+ */
+router.post(
+  '/candidates/bulk-stage',
+  authenticateToken,
+  requireRole('recruiter'),
+  validateBody(bulkUpdateStageSchema),
+  bulkUpdateStage
+)
+
 router.get('/candidates/:id', authenticateToken, requireRole('recruiter'), getRecruiterCandidateById)
 
 /**

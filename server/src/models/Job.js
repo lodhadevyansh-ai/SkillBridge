@@ -82,10 +82,24 @@ const jobSchema = new mongoose.Schema(
     applicantsCount: {
       type: Number,
       default: 0,
+      min: 0,
     },
     shortlistedCount: {
       type: Number,
       default: 0,
+      min: 0,
+    },
+    // Phase 3.1 canonical stage counters kept atomically synchronized with Application transitions
+    stageCounts: {
+      applied: { type: Number, default: 0, min: 0 },
+      screening: { type: Number, default: 0, min: 0 },
+      shortlisted: { type: Number, default: 0, min: 0 },
+      assessment: { type: Number, default: 0, min: 0 },
+      interview: { type: Number, default: 0, min: 0 },
+      offer: { type: Number, default: 0, min: 0 },
+      hired: { type: Number, default: 0, min: 0 },
+      rejected: { type: Number, default: 0, min: 0 },
+      withdrawn: { type: Number, default: 0, min: 0 },
     },
     status: {
       type: String,

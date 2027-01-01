@@ -28,6 +28,14 @@ import {
 } from '../../components/ui'
 import { applicationService } from '../../services/applicationService'
 import { useDebounce } from '../../hooks/useDebounce'
+import {
+  APPLICATION_STATUS,
+  PROGRESSION_STAGES,
+  APPLICATION_STATUS_LABELS,
+  normalizeApplicationStatus,
+  getApplicationStatusLabel,
+  isTerminalStage,
+} from '../../constants/applicationStatus'
 
 export function StudentApplications() {
   // State
@@ -170,46 +178,104 @@ export function StudentApplications() {
     }
   }
 
-  // Check if an application is withdrawable
-  const isWithdrawable = (status) => {
-    const s = (status || '').toLowerCase()
-    return s === 'applied' || s === 'in-review' || s === 'shortlisted'
-  }
+  // Check if an application is withdrawable (any active non-terminal stage)
+  const isWithdrawable = (status) => !isTerminalStage(status)
 
-  // Helper for status badge styling
+  // Helper for status badge styling across all 9 canonical stages
   const getStatusBadge = (status, label) => {
-    const s = (status || '').toLowerCase()
-    if (s === 'interview' || s.includes('interview')) {
-      return <Badge variant="interview">{label || 'Interview Scheduled'}</Badge>
+    const s = normalizeApplicationStatus(status)
+    const display = label || getApplicationStatusLabel(s)
+    if (s === APPLICATION_STATUS.INTERVIEW) {
+      return <Badge variant="interview">{display}</Badge>
     }
-    if (s === 'selected' || s === 'offer') {
-      return <Badge variant="verified">{label || 'Selected'}</Badge>
+    if (s === APPLICATION_STATUS.OFFER || s === APPLICATION_STATUS.HIRED) {
+      return <Badge variant="verified">{display}</Badge>
     }
-    if (s === 'in-review' || s.includes('review')) {
-      return <Badge variant="in-review">{label || 'Under Review'}</Badge>
+    if (s === APPLICATION_STATUS.SCREENING) {
+      return <Badge variant="in-review">{display}</Badge>
     }
-    if (s === 'shortlisted') {
+    if (s === APPLICATION_STATUS.ASSESSMENT) {
+      return (
+        <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-900/60">
+          {display}
+        </span>
+      )
+    }
+    if (s === APPLICATION_STATUS.SHORTLISTED) {
       return (
         <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-200/80 dark:border-purple-900/60">
-          Shortlisted
+          {display}
         </span>
       )
     }
-    if (s === 'rejected') {
+    if (s === APPLICATION_STATUS.REJECTED) {
       return (
         <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 border border-red-200/80 dark:border-red-900/60">
-          Rejected
+          {display}
         </span>
       )
     }
-    if (s === 'withdrawn') {
+    if (s === APPLICATION_STATUS.WITHDRAWN) {
       return (
         <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
-          Withdrawn
+          {display}
         </span>
       )
     }
-    return <Badge variant="operational">{label || 'Applied'}</Badge>
+    return <Badge variant="operational">{display}</Badge>
+  }
+
+  // Derive truthful 7-step progression from actual application status & stageHistory (never fabricating timestamps)
+  const buildProgressionSteps = (app) => {
+    const canonicalStatus = normalizeApplicationStatus(app?.status)
+    const historyEntries = Array.isArray(app?.stageHistory) ? app.stageHistory : []
+
+    const reachedMap = new Map()
+    historyEntries.forEach((entry) => {
+      const to = normalizeApplicationStatus(entry?.toStage)
+      if (to && !reachedMap.has(to)) {
+        reachedMap.set(to, entry.timestamp || null)
+      }
+    })
+
+    const isRejected = canonicalStatus === APPLICATION_STATUS.REJECTED
+    const isWithdrawn = canonicalStatus === APPLICATION_STATUS.WITHDRAWN
+    const currentIdx = PROGRESSION_STAGES.indexOf(canonicalStatus)
+
+    // For rejected/withdrawn, determine the last active stage reached from stageHistory (if any)
+    let lastActiveIdx = 0
+    if (isRejected || isWithdrawn) {
+      historyEntries.forEach((entry) => {
+        const fromIdx = PROGRESSION_STAGES.indexOf(normalizeApplicationStatus(entry?.fromStage))
+        const toIdx = PROGRESSION_STAGES.indexOf(normalizeApplicationStatus(entry?.toStage))
+        if (fromIdx > lastActiveIdx) lastActiveIdx = fromIdx
+        if (toIdx > lastActiveIdx) lastActiveIdx = toIdx
+      })
+    }
+
+    return PROGRESSION_STAGES.map((stageKey, idx) => {
+      const rawTs = reachedMap.get(stageKey) || (stageKey === APPLICATION_STATUS.APPLIED ? app?.appliedAt : null)
+      const formattedTs = rawTs
+        ? new Date(rawTs).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
+        : stageKey === APPLICATION_STATUS.APPLIED && app?.appliedOn
+        ? app.appliedOn
+        : null
+
+      const isCurrent = !isRejected && !isWithdrawn && canonicalStatus === stageKey
+      const isCompleted = isRejected || isWithdrawn
+        ? reachedMap.has(stageKey) || idx <= lastActiveIdx
+        : currentIdx >= 0
+        ? idx < currentIdx || (canonicalStatus === APPLICATION_STATUS.HIRED && idx === currentIdx)
+        : false
+
+      return {
+        key: stageKey,
+        label: APPLICATION_STATUS_LABELS[stageKey],
+        completed: isCompleted,
+        current: isCurrent,
+        timestamp: formattedTs,
+      }
+    })
   }
 
   return (
@@ -511,65 +577,86 @@ export function StudentApplications() {
             </div>
           </div>
 
-          {/* Stepper Timeline Progression */}
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-            {[
-              {
-                step: 'Applied',
-                date: selectedApp.appliedOn,
-                done: true,
-                note: 'Application received',
-              },
-              {
-                step: 'Under review',
-                date: selectedApp.status !== 'applied' ? 'Completed' : 'In Progress',
-                done: selectedApp.status !== 'applied',
-                current: selectedApp.status === 'in-review',
-                note: 'Recruiter review',
-              },
-              {
-                step: 'Interview',
-                date: selectedApp.status === 'interview' || selectedApp.status === 'selected' ? 'Scheduled' : 'Pending',
-                done: selectedApp.status === 'interview' || selectedApp.status === 'selected',
-                current: selectedApp.status === 'interview',
-                note: 'Technical assessment',
-              },
-              {
-                step: selectedApp.status === 'selected' ? 'Selected' : selectedApp.status === 'rejected' ? 'Concluded' : selectedApp.status === 'withdrawn' ? 'Withdrawn' : 'Decision',
-                date: selectedApp.status === 'selected' || selectedApp.status === 'rejected' || selectedApp.status === 'withdrawn' ? 'Completed' : 'Pending',
-                done: selectedApp.status === 'selected' || selectedApp.status === 'rejected' || selectedApp.status === 'withdrawn',
-                current: selectedApp.status === 'selected',
-                note: selectedApp.status === 'selected' ? 'Offer extended' : 'Final decision',
-              },
-            ].map((step, idx) => (
+          {/* Phase 3.1: 7-Step Recruitment Progress Stepper */}
+          <div
+            className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5"
+            data-testid="student-pipeline-stepper"
+          >
+            {buildProgressionSteps(selectedApp).map((step) => (
               <div
-                key={idx}
-                className={`p-3.5 rounded-xl border text-xs transition-all ${
-                  step.done
-                    ? 'border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/50 dark:bg-indigo-950/40 text-slate-900 dark:text-white shadow-2xs'
+                key={step.key}
+                data-stage={step.key}
+                data-state={step.current ? 'current' : step.completed ? 'completed' : 'pending'}
+                className={`p-3 rounded-xl border text-xs transition-all ${
+                  step.current
+                    ? 'border-indigo-500 dark:border-indigo-400 bg-indigo-50/70 dark:bg-indigo-950/60 text-slate-900 dark:text-white shadow-sm ring-1 ring-indigo-500/20'
+                    : step.completed
+                    ? 'border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/50 dark:bg-emerald-950/30 text-slate-900 dark:text-white'
                     : 'border-slate-200 dark:border-slate-800 text-slate-400 bg-white dark:bg-slate-900/40'
                 }`}
               >
-                <div className="flex items-center justify-between mb-1.5">
-                  <div className="flex items-center gap-1.5 font-bold">
-                    {step.done ? (
-                      <CheckCircle2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                <div className="flex items-center justify-between gap-1 mb-1">
+                  <div className="flex items-center gap-1.5 font-bold min-w-0">
+                    {step.completed ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    ) : step.current ? (
+                      <Sparkles className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
                     ) : (
-                      <Clock className="w-4 h-4 text-slate-400" />
+                      <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                     )}
-                    <span>{step.step}</span>
+                    <span className="truncate">{step.label}</span>
                   </div>
-                  {step.current && (
-                    <span className="text-[10px] font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-100/60 dark:bg-indigo-900/40 px-1.5 py-0.5 rounded">
-                      Current
-                    </span>
-                  )}
                 </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">{step.date}</div>
-                <div className="text-[10px] text-slate-400 mt-1">{step.note}</div>
+                <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                  {step.current
+                    ? 'Current stage'
+                    : step.completed
+                    ? 'Completed'
+                    : 'Pending'}
+                </div>
+                {step.timestamp && (
+                  <div className="text-[10px] text-slate-400 mt-0.5">{step.timestamp}</div>
+                )}
               </div>
             ))}
           </div>
+
+          {/* Terminal Outcome Banner for Rejected / Withdrawn */}
+          {normalizeApplicationStatus(selectedApp.status) === APPLICATION_STATUS.REJECTED && (
+            <div
+              className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 text-xs text-red-800 dark:text-red-200 flex items-start gap-2.5"
+              data-testid="student-rejected-banner"
+            >
+              <AlertCircle className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-semibold">Application Concluded — Rejected</p>
+                {selectedApp.rejectionReason ? (
+                  <p className="text-[11px] mt-0.5 opacity-90">
+                    Feedback: {selectedApp.rejectionReason}
+                  </p>
+                ) : (
+                  <p className="text-[11px] mt-0.5 opacity-90">
+                    This application is closed and no longer active in the hiring pipeline.
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+
+          {normalizeApplicationStatus(selectedApp.status) === APPLICATION_STATUS.WITHDRAWN && (
+            <div
+              className="p-3.5 rounded-xl bg-slate-100 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300 flex items-start gap-2.5"
+              data-testid="student-withdrawn-banner"
+            >
+              <AlertCircle className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-semibold">Application Withdrawn</p>
+                <p className="text-[11px] mt-0.5 opacity-90">
+                  You withdrew this application. Withdrawn applications cannot be reopened by recruiters.
+                </p>
+              </div>
+            </div>
+          )}
         </Card>
       )}
 

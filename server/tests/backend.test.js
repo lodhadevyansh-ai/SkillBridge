@@ -407,7 +407,7 @@ describe('SkillBridge Backend Professional Test Suite (Vitest + Supertest)', () 
 
       expect(res.status).toBe(201)
       expect(res.body.success).toBe(true)
-      expect(['in-review', 'Applied']).toContain(res.body.data.status)
+      expect(['applied', 'screening', 'in-review', 'Applied']).toContain(res.body.data.status)
       candidateAppId = res.body.data.id
     })
 

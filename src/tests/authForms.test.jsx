@@ -191,10 +191,10 @@ describe('Authentication Forms & Client-Side Validation', () => {
 
   it('uses canonical application status values across filters and normalization', () => {
     expect(normalizeApplicationStatus('Applied')).toBe(APPLICATION_STATUS.APPLIED)
-    expect(normalizeApplicationStatus('Under Review')).toBe(APPLICATION_STATUS.IN_REVIEW)
+    expect(normalizeApplicationStatus('Under Review')).toBe(APPLICATION_STATUS.SCREENING)
     expect(normalizeApplicationStatus('Selected / Offer')).toBe(APPLICATION_STATUS.OFFER)
     expect(normalizeApplicationStatus('Hired')).toBe(APPLICATION_STATUS.HIRED)
-    expect(RECRUITER_STAGE_FILTERS.map((s) => s.id)).toContain(APPLICATION_STATUS.IN_REVIEW)
+    expect(RECRUITER_STAGE_FILTERS.map((s) => s.id)).toContain(APPLICATION_STATUS.SCREENING)
     expect(RECRUITER_STAGE_FILTERS.map((s) => s.id)).toContain(APPLICATION_STATUS.HIRED)
   })
 })

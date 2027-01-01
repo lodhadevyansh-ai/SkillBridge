@@ -32,7 +32,7 @@ export const analyticsStore = {
 
     studentApps.forEach((app) => {
       const s = normalizeApplicationStatus(app.status) || APPLICATION_STATUS.APPLIED
-      if (s === APPLICATION_STATUS.IN_REVIEW) statusCounts['Under Review']++
+      if (s === APPLICATION_STATUS.SCREENING) statusCounts['Under Review']++
       else if (s === APPLICATION_STATUS.SHORTLISTED) statusCounts.Shortlisted++
       else if (s === APPLICATION_STATUS.INTERVIEW) statusCounts['Interview Scheduled']++
       else if (s === APPLICATION_STATUS.OFFER || s === APPLICATION_STATUS.HIRED) statusCounts['Selected / Offer']++
@@ -289,7 +289,7 @@ export const analyticsStore = {
     candidates.forEach((cand) => {
       const st = normalizeApplicationStatus(cand.stage || cand.status) || APPLICATION_STATUS.APPLIED
       if (st === APPLICATION_STATUS.APPLIED) stageCounts.Applied++
-      else if (st === APPLICATION_STATUS.IN_REVIEW) stageCounts['In Review']++
+      else if (st === APPLICATION_STATUS.SCREENING) stageCounts['In Review']++
       else if (st === APPLICATION_STATUS.SHORTLISTED) stageCounts.Shortlisted++
       else if (st === APPLICATION_STATUS.INTERVIEW) stageCounts.Interview++
       else if (st === APPLICATION_STATUS.OFFER) stageCounts.Offer++

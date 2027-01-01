@@ -16,7 +16,12 @@ import {
   Skeleton,
 } from '../../components/ui'
 import { recruiterService } from '../../services/recruiterService'
-import { RECRUITER_STAGE_FILTERS } from '../../constants/applicationStatus'
+import {
+  APPLICATION_STATUS,
+  RECRUITER_STAGE_FILTERS,
+  getApplicationStatusLabel,
+  normalizeApplicationStatus,
+} from '../../constants/applicationStatus'
 
 const STAGE_FILTERS = RECRUITER_STAGE_FILTERS.map((item) =>
   item.id === 'all' ? { id: 'all', label: 'All Applications' } : item
@@ -205,21 +210,26 @@ export function RecruiterApplications() {
                       <Badge variant="match">{app.matchScore}%</Badge>
                     </td>
                     <td className="py-3.5 px-5">
-                      <Badge
-                        variant={
-                          app.stage === 'interview'
+                      {(() => {
+                        const canonical = normalizeApplicationStatus(app.stage || app.status)
+                        const variant =
+                          canonical === APPLICATION_STATUS.INTERVIEW ||
+                          canonical === APPLICATION_STATUS.ASSESSMENT
                             ? 'warning'
-                            : app.stage === 'shortlisted'
+                            : canonical === APPLICATION_STATUS.SHORTLISTED
                             ? 'operational'
-                            : app.stage === 'offer'
+                            : canonical === APPLICATION_STATUS.OFFER ||
+                              canonical === APPLICATION_STATUS.HIRED
                             ? 'success'
-                            : app.stage === 'rejected'
+                            : canonical === APPLICATION_STATUS.REJECTED
                             ? 'error'
                             : 'neutral'
-                        }
-                      >
-                        {app.stageLabel || app.stage}
-                      </Badge>
+                        return (
+                          <Badge variant={variant}>
+                            {app.stageLabel || getApplicationStatusLabel(canonical)}
+                          </Badge>
+                        )
+                      })()}
                     </td>
                     <td className="py-3.5 px-5 text-right">
                       <Link

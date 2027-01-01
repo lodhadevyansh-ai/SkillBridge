@@ -166,7 +166,7 @@ describe('Phase 1.3 — Database Optimization, Transactions & Explain() Suite', 
                 recruiterId,
                 jobTitle: 'Backend Engineer',
                 company: 'Acme Cloud',
-                status: APPLICATION_STATUS.IN_REVIEW,
+                status: APPLICATION_STATUS.SCREENING,
               },
             ],
             { session }
@@ -337,7 +337,7 @@ describe('Phase 1.3 — Database Optimization, Transactions & Explain() Suite', 
         jobId: `job_perf_${Math.floor(i / 15)}`,
         studentId: `st_perf_${i % 15}`,
         recruiterId: 'rec_perf_1',
-        status: i % 3 === 0 ? APPLICATION_STATUS.SHORTLISTED : APPLICATION_STATUS.IN_REVIEW,
+        status: i % 3 === 0 ? APPLICATION_STATUS.SHORTLISTED : APPLICATION_STATUS.SCREENING,
         appliedAt: new Date(now - i * 1800000),
       }))
       await Application.insertMany(apps)

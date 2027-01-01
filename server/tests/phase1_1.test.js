@@ -51,7 +51,7 @@ describe('Phase 1.1 — Technical Debt Resolution Verification', () => {
 
   it('canonical application statuses normalize legacy labels and reject invalid statuses', () => {
     expect(normalizeApplicationStatus('Applied')).toBe(APPLICATION_STATUS.APPLIED)
-    expect(normalizeApplicationStatus('Under Review')).toBe(APPLICATION_STATUS.IN_REVIEW)
+    expect(normalizeApplicationStatus('Under Review')).toBe(APPLICATION_STATUS.SCREENING)
     expect(normalizeApplicationStatus('Shortlisted')).toBe(APPLICATION_STATUS.SHORTLISTED)
     expect(normalizeApplicationStatus('Interview Scheduled')).toBe(APPLICATION_STATUS.INTERVIEW)
     expect(normalizeApplicationStatus('Selected')).toBe(APPLICATION_STATUS.OFFER)

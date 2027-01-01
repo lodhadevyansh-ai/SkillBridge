@@ -1,4 +1,5 @@
 import { recruiterStore } from '../db/recruiterStore.js'
+import { pipelineStateMachine } from '../services/pipelineStateMachine.js'
 import { auditLogger } from '../services/auditLogger.js'
 import { scheduleJobEmbeddingRefresh } from '../services/embeddingService.js'
 import { asyncHandler } from '../middleware/asyncHandler.js'
@@ -277,21 +278,24 @@ export const updateCandidateStage = asyncHandler(async (req, res) => {
     throw new AppError('Authentication required.', 401, 'UNAUTHORIZED')
   }
   const recruiterId = req.user.id
-  const authorName = req.user.fullName || req.user.name || 'Recruiter'
   const { id: applicationId } = req.params
-  const { stage, note } = req.body
+  const { stage, reason, note, overrideTerminal, offerDetails } = req.body
 
   if (!stage) {
-    throw new AppError('Candidate stage is required', 400, 'VALIDATION_ERROR')
+    throw new AppError('Candidate stage is required', 400, 'INVALID_STAGE_TRANSITION')
   }
 
-  const updated = await recruiterStore.updateCandidateStage(
+  const result = await pipelineStateMachine.transitionStage({
     recruiterId,
     applicationId,
-    stage,
+    toStage: stage,
+    reason,
     note,
-    authorName
-  )
+    overrideTerminal: Boolean(overrideTerminal),
+    offerDetails,
+    actorId: recruiterId,
+    actorRole: req.user.role || 'recruiter',
+  })
 
   auditLogger.log({
     actorId: recruiterId,
@@ -300,13 +304,61 @@ export const updateCandidateStage = asyncHandler(async (req, res) => {
     targetType: 'application',
     targetId: applicationId,
     ipAddress: req.ip,
-    metadata: { stage: updated.stageLabel, candidate: updated.candidateName },
+    metadata: {
+      fromStage: result.fromStage,
+      toStage: result.toStage,
+      stage: result.stageLabel,
+      overrideTerminal: result.overrideTerminal,
+      candidate: result.candidate.candidateName,
+    },
   })
 
   return res.status(200).json({
     success: true,
-    data: updated,
-    message: `Candidate stage moved to ${updated.stageLabel}`,
+    data: result.candidate,
+    candidate: result.candidate,
+    message: `Candidate stage moved to ${result.stageLabel}`,
+  })
+})
+
+export const bulkUpdateStage = asyncHandler(async (req, res) => {
+  if (!req.user?.id) {
+    throw new AppError('Authentication required.', 401, 'UNAUTHORIZED')
+  }
+  const recruiterId = req.user.id
+  const { applicationIds, stage, reason, note, overrideTerminal, offerDetails } = req.body
+
+  const result = await pipelineStateMachine.bulkTransitionStages({
+    recruiterId,
+    applicationIds,
+    toStage: stage,
+    reason,
+    note,
+    overrideTerminal: Boolean(overrideTerminal),
+    offerDetails,
+    actorId: recruiterId,
+    actorRole: req.user.role || 'recruiter',
+  })
+
+  auditLogger.log({
+    actorId: recruiterId,
+    actorRole: req.user.role,
+    action: 'CANDIDATE_STAGE_BULK_UPDATED',
+    targetType: 'application',
+    targetId: result.updatedApplicationIds.join(',').slice(0, 120),
+    ipAddress: req.ip,
+    metadata: {
+      updatedCount: result.updatedCount,
+      stage: result.stage,
+      stageLabel: result.stageLabel,
+      overrideTerminal: Boolean(overrideTerminal),
+    },
+  })
+
+  return res.status(200).json({
+    success: true,
+    data: result,
+    message: `${result.updatedCount} candidate application(s) moved to ${result.stageLabel}`,
   })
 })
 

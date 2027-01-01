@@ -37,6 +37,68 @@ const timelineItemSchema = new mongoose.Schema(
   { _id: false }
 )
 
+const stageHistoryEntrySchema = new mongoose.Schema(
+  {
+    fromStage: {
+      type: String,
+      enum: [...CANONICAL_APPLICATION_STATUSES, null],
+      default: null,
+    },
+    toStage: {
+      type: String,
+      enum: CANONICAL_APPLICATION_STATUSES,
+      required: true,
+    },
+    changedBy: {
+      type: String,
+      default: null,
+    },
+    actorRole: {
+      type: String,
+      enum: ['student', 'recruiter', 'admin', 'system'],
+      default: 'system',
+    },
+    reason: {
+      type: String,
+      trim: true,
+      maxlength: 1000,
+      default: '',
+    },
+    overrideTerminal: {
+      type: Boolean,
+      default: false,
+    },
+    timestamp: {
+      type: Date,
+      default: Date.now,
+    },
+  },
+  { _id: false }
+)
+
+const offerDetailsSchema = new mongoose.Schema(
+  {
+    salary: {
+      type: Number,
+      min: [0, 'Offer salary cannot be negative'],
+      default: undefined,
+    },
+    joiningDate: {
+      type: Date,
+      default: undefined,
+    },
+    expiresAt: {
+      type: Date,
+      default: undefined,
+    },
+    acceptedAt: {
+      type: Date,
+      default: undefined,
+    },
+  },
+  { _id: false }
+)
+
 const applicationSchema = new mongoose.Schema(
   {
     id: {
@@ -74,9 +136,32 @@ const applicationSchema = new mongoose.Schema(
       set: (value) => normalizeApplicationStatus(value) || value,
       index: true,
     },
+    currentStageId: {
+      type: String,
+      trim: true,
+      default: APPLICATION_STATUS.APPLIED,
+    },
+    rejectionReason: {
+      type: String,
+      trim: true,
+      maxlength: 1000,
+      default: null,
+    },
+    hiredAt: {
+      type: Date,
+      default: null,
+    },
+    offerDetails: {
+      type: offerDetailsSchema,
+      default: null,
+    },
     appliedAt: {
       type: Date,
       default: Date.now,
+    },
+    stageHistory: {
+      type: [stageHistoryEntrySchema],
+      default: [],
     },
     timeline: {
       type: [timelineItemSchema],

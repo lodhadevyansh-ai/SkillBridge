@@ -77,7 +77,7 @@ describe('Backend MongoDB ACID Transaction & Rollback Suite (MongoMemoryReplSet)
                 jobId: job.id,
                 studentId: student2.user.id,
                 recruiterId: recruiter.user.id,
-                status: APPLICATION_STATUS.IN_REVIEW,
+                status: APPLICATION_STATUS.SCREENING,
                 resumeName: 'Rollback.pdf',
               },
             ],

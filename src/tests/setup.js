@@ -71,6 +71,7 @@ vi.mock('../services/recruiterService', () => ({
     getCandidates: vi.fn().mockResolvedValue([]),
     getCandidateById: vi.fn().mockResolvedValue(null),
     updateCandidateStage: vi.fn().mockResolvedValue({ success: true }),
+    bulkUpdateStage: vi.fn().mockResolvedValue({ updatedCount: 0, updatedApplicationIds: [] }),
     scheduleInterview: vi.fn().mockResolvedValue({ success: true }),
     addCandidateNote: vi.fn().mockResolvedValue({ success: true }),
     getDashboardStats: vi.fn().mockResolvedValue(mockRecruiterDashboard.stats),

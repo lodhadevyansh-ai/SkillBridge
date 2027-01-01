@@ -27,7 +27,7 @@ const router = express.Router()
  *         name: status
  *         schema:
  *           type: string
- *           enum: [all, applied, in_review, shortlisted, interview, offered, rejected, withdrawn]
+ *           enum: [all, applied, screening, shortlisted, assessment, interview, offer, hired, rejected, withdrawn]
  *       - in: query
  *         name: search
  *         schema: { type: string }

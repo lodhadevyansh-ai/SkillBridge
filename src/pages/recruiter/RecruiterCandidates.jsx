@@ -36,7 +36,25 @@ import {
   EmptyState,
 } from '../../components/ui'
 import { recruiterService } from '../../services/recruiterService'
-import { RECRUITER_STAGE_FILTERS } from '../../constants/applicationStatus'
+import {
+  APPLICATION_STATUS,
+  APPLICATION_STATUS_LABELS,
+  RECRUITER_STAGE_FILTERS,
+  getAllowedNextStages,
+  isTerminalStage,
+  normalizeApplicationStatus,
+} from '../../constants/applicationStatus'
+
+const RECRUITER_STAGE_OPTIONS = [
+  { value: APPLICATION_STATUS.APPLIED, label: '1. Applied' },
+  { value: APPLICATION_STATUS.SCREENING, label: '2. Resume Screening' },
+  { value: APPLICATION_STATUS.SHORTLISTED, label: '3. Shortlisted' },
+  { value: APPLICATION_STATUS.ASSESSMENT, label: '4. Assessment' },
+  { value: APPLICATION_STATUS.INTERVIEW, label: '5. Interview' },
+  { value: APPLICATION_STATUS.OFFER, label: '6. Offer' },
+  { value: APPLICATION_STATUS.HIRED, label: '7. Hired' },
+  { value: APPLICATION_STATUS.REJECTED, label: '8. Rejected' },
+]
 
 const STAGE_TABS = RECRUITER_STAGE_FILTERS
 
@@ -87,7 +105,11 @@ export function RecruiterCandidates() {
   // Reject Modal
   const [isRejectOpen, setIsRejectOpen] = useState(false)
   const [rejectReason, setRejectReason] = useState('')
+  const [rejectError, setRejectError] = useState(null)
   const [rejectSubmitting, setRejectSubmitting] = useState(false)
+
+  // Stage transition inline error
+  const [stageError, setStageError] = useState(null)
 
   // Resume Viewer Modal
   const [isResumeModalOpen, setIsResumeModalOpen] = useState(false)
@@ -176,11 +198,22 @@ export function RecruiterCandidates() {
     }
   }
 
-  // Calculate counts per stage tab
+  // Calculate counts per canonical stage tab
   const stageCounts = useMemo(() => {
-    const counts = { all: candidates.length, 'in-review': 0, shortlisted: 0, interview: 0, offer: 0, rejected: 0 }
+    const counts = {
+      all: candidates.length,
+      applied: 0,
+      screening: 0,
+      shortlisted: 0,
+      assessment: 0,
+      interview: 0,
+      offer: 0,
+      hired: 0,
+      rejected: 0,
+      withdrawn: 0,
+    }
     candidates.forEach((c) => {
-      const s = c.stage?.toLowerCase()
+      const s = normalizeApplicationStatus(c.stage || c.status)
       if (counts[s] !== undefined) {
         counts[s] += 1
       }
@@ -190,14 +223,16 @@ export function RecruiterCandidates() {
 
   // Status badge styling helper
   const getBadgeVariant = (stage) => {
-    switch (stage?.toLowerCase()) {
-      case 'shortlisted':
+    switch (normalizeApplicationStatus(stage)) {
+      case APPLICATION_STATUS.SHORTLISTED:
+      case APPLICATION_STATUS.HIRED:
         return 'success'
-      case 'interview':
+      case APPLICATION_STATUS.INTERVIEW:
+      case APPLICATION_STATUS.ASSESSMENT:
         return 'primary'
-      case 'offer':
+      case APPLICATION_STATUS.OFFER:
         return 'indigo'
-      case 'rejected':
+      case APPLICATION_STATUS.REJECTED:
         return 'danger'
       default:
         return 'warning'
@@ -267,21 +302,31 @@ export function RecruiterCandidates() {
   const handleOpenReject = (candidate) => {
     setSelectedCandidate(candidate)
     setRejectReason('')
+    setRejectError(null)
     setIsRejectOpen(true)
   }
 
-  // Submit Rejection
+  // Submit Rejection (requires non-empty reason >= 3 chars)
   const handleRejectConfirm = async () => {
+    const trimmed = rejectReason.trim()
+    if (trimmed.length < 3) {
+      setRejectError('Please provide a rejection reason (at least 3 characters).')
+      return
+    }
     try {
       setRejectSubmitting(true)
-      const note = rejectReason.trim() || 'Application declined after evaluation.'
-      const updated = await recruiterService.updateCandidateStage(selectedCandidate.id, 'rejected', note)
+      setRejectError(null)
+      const updated = await recruiterService.updateCandidateStage(
+        selectedCandidate.id,
+        APPLICATION_STATUS.REJECTED,
+        { reason: trimmed, note: trimmed }
+      )
       setCandidates((prev) => prev.map((c) => (c.id === updated.id ? updated : c)))
       setSelectedCandidate(updated)
       setIsRejectOpen(false)
       showToast(`${selectedCandidate.candidateName} has been marked as Rejected.`)
     } catch (err) {
-      alert(err.message || 'Failed to update candidate status')
+      setRejectError(err.message || 'Failed to reject candidate application.')
     } finally {
       setRejectSubmitting(false)
     }
@@ -290,13 +335,20 @@ export function RecruiterCandidates() {
   // Handle stage dropdown change directly from candidate details pane
   const handleStageSelectChange = async (newStage) => {
     if (!selectedCandidate) return
+    setStageError(null)
+
+    if (newStage === APPLICATION_STATUS.REJECTED) {
+      handleOpenReject(selectedCandidate)
+      return
+    }
+
     try {
       const updated = await recruiterService.updateCandidateStage(selectedCandidate.id, newStage)
       setCandidates((prev) => prev.map((c) => (c.id === updated.id ? updated : c)))
       setSelectedCandidate(updated)
-      showToast(`Candidate status updated to ${updated.stageLabel}`)
+      showToast(`Candidate status updated to ${updated.stageLabel || APPLICATION_STATUS_LABELS[newStage]}`)
     } catch (err) {
-      alert(err.message || 'Failed to update stage')
+      setStageError(err.message || 'Failed to update stage')
     }
   }
 
@@ -680,25 +732,65 @@ export function RecruiterCandidates() {
                     </div>
                   </div>
 
-                  {/* Manual Stage Selector */}
-                  <div className="flex items-center justify-between gap-3 pt-1 border-t border-slate-100 dark:border-slate-800">
-                    <span className="text-xs font-semibold text-slate-500">
-                      Move Application Stage:
-                    </span>
-                    <div className="w-48">
-                      <Select
-                        value={selectedCandidate.stage}
-                        onChange={(e) => handleStageSelectChange(e.target.value)}
-                        options={[
-                          { value: 'applied', label: '1. Applied' },
-                          { value: 'in-review', label: '2. Under Review' },
-                          { value: 'shortlisted', label: '3. Shortlisted' },
-                          { value: 'interview', label: '4. Interview Scheduled' },
-                          { value: 'offer', label: '5. Offer Extended' },
-                          { value: 'rejected', label: '6. Rejected' },
-                        ]}
-                      />
+                  {/* Manual Stage Selector (Phase 3.1 State-Machine Aware) */}
+                  <div className="space-y-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    {stageError && (
+                      <div
+                        role="alert"
+                        data-testid="stage-transition-error"
+                        className="p-2.5 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300"
+                      >
+                        {stageError}
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-xs font-semibold text-slate-500">
+                        Move Application Stage:
+                      </span>
+                      <div className="w-56">
+                        {(() => {
+                          const currentStage = normalizeApplicationStatus(
+                            selectedCandidate.stage || selectedCandidate.status
+                          )
+                          const terminal = isTerminalStage(currentStage)
+                          const allowedNext = getAllowedNextStages(currentStage)
+                          const options = RECRUITER_STAGE_OPTIONS.filter(
+                            (opt) => opt.value === currentStage || allowedNext.includes(opt.value)
+                          )
+                          return (
+                            <Select
+                              aria-label="Move Application Stage"
+                              value={currentStage}
+                              disabled={terminal}
+                              onChange={(e) => handleStageSelectChange(e.target.value)}
+                              options={
+                                options.length > 0
+                                  ? options
+                                  : [
+                                      {
+                                        value: currentStage,
+                                        label: APPLICATION_STATUS_LABELS[currentStage] || currentStage,
+                                      },
+                                    ]
+                              }
+                            />
+                          )
+                        })()}
+                      </div>
                     </div>
+
+                    {isTerminalStage(selectedCandidate.stage || selectedCandidate.status) && (
+                      <p
+                        className="text-[11px] text-slate-500 dark:text-slate-400"
+                        data-testid="terminal-stage-notice"
+                      >
+                        {normalizeApplicationStatus(selectedCandidate.stage || selectedCandidate.status) ===
+                        APPLICATION_STATUS.WITHDRAWN
+                          ? 'This application was withdrawn by the candidate and cannot be modified.'
+                          : 'This application is in a terminal stage. Ordinary stage transitions are locked.'}
+                      </p>
+                    )}
                   </div>
                 </Card>
 
@@ -1061,12 +1153,25 @@ export function RecruiterCandidates() {
           </p>
 
           <Textarea
-            label="Internal Rejection Feedback / Reason (Optional)"
-            placeholder="e.g. Seeking more experience with design systems, portfolio lacked responsive case studies..."
+            label="Rejection Reason (Required)"
+            placeholder="e.g. Seeking more experience with production React and distributed APIs..."
             rows={3}
             value={rejectReason}
-            onChange={(e) => setRejectReason(e.target.value)}
+            onChange={(e) => {
+              setRejectReason(e.target.value)
+              if (rejectError) setRejectError(null)
+            }}
           />
+
+          {rejectError && (
+            <p
+              role="alert"
+              data-testid="reject-reason-error"
+              className="text-xs text-red-600 dark:text-red-400 font-medium"
+            >
+              {rejectError}
+            </p>
+          )}
 
           <div className="flex justify-end gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
             <Button

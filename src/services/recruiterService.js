@@ -176,18 +176,69 @@ export const recruiterService = {
   },
 
   /**
-   * Moves candidate to a new stage in recruiter's pipeline with optional note
+   * Moves candidate to a new stage in recruiter's pipeline via Phase 3.1 state machine.
+   * Accepts either a legacy note string or an options object { reason, note, overrideTerminal, offerDetails }.
    */
-  async updateCandidateStage(applicationId, stage, note = '') {
+  async updateCandidateStage(applicationId, stage, noteOrOptions = '') {
     try {
-      const response = await apiClient.patch(`/recruiter/candidates/${applicationId}/stage`, { stage, note })
+      const payload =
+        typeof noteOrOptions === 'object' && noteOrOptions !== null
+          ? {
+              stage,
+              reason: noteOrOptions.reason,
+              note: noteOrOptions.note,
+              overrideTerminal: Boolean(noteOrOptions.overrideTerminal),
+              ...(noteOrOptions.offerDetails ? { offerDetails: noteOrOptions.offerDetails } : {}),
+            }
+          : { stage, note: noteOrOptions, reason: noteOrOptions }
+
+      const response = await apiClient.patch(`/recruiter/candidates/${applicationId}/stage`, payload)
       if (response.data && response.data.success) {
         return response.data.data
       }
       throw new Error(response.data?.message || 'Failed to update candidate stage')
     } catch (err) {
-      console.error('Error updating candidate stage:', err)
-      throw err
+      const msg = err.response?.data?.message || err.message || 'Failed to update candidate stage'
+      const error = new Error(msg)
+      error.status = err.response?.status
+      error.code = err.response?.data?.code
+      error.details = err.response?.data?.details
+      throw error
+    }
+  },
+
+  /**
+   * Atomically moves multiple selected candidate applications to a target stage.
+   */
+  async bulkUpdateStage({
+    applicationIds,
+    stage,
+    reason = '',
+    note = '',
+    overrideTerminal = false,
+    offerDetails = null,
+  }) {
+    try {
+      const payload = {
+        applicationIds,
+        stage,
+        reason,
+        note,
+        overrideTerminal: Boolean(overrideTerminal),
+        ...(offerDetails ? { offerDetails } : {}),
+      }
+      const response = await apiClient.post('/recruiter/candidates/bulk-stage', payload)
+      if (response.data && response.data.success) {
+        return response.data.data
+      }
+      throw new Error(response.data?.message || 'Failed to bulk update candidate stages')
+    } catch (err) {
+      const msg = err.response?.data?.message || err.message || 'Failed to bulk update candidate stages'
+      const error = new Error(msg)
+      error.status = err.response?.status
+      error.code = err.response?.data?.code
+      error.details = err.response?.data?.details
+      throw error
     }
   },
 

@@ -316,8 +316,36 @@ export const swaggerDefinition = {
           recruiterId: { type: 'string', nullable: true, example: 'rec-1' },
           status: {
             type: 'string',
-            enum: ['applied', 'in_review', 'shortlisted', 'interview', 'offered', 'rejected', 'withdrawn'],
-            example: 'in_review',
+            enum: ['applied', 'screening', 'shortlisted', 'assessment', 'interview', 'offer', 'hired', 'rejected', 'withdrawn'],
+            example: 'screening',
+          },
+          currentStageId: { type: 'string', example: 'screening' },
+          rejectionReason: { type: 'string', nullable: true },
+          hiredAt: { type: 'string', format: 'date-time', nullable: true },
+          offerDetails: {
+            type: 'object',
+            nullable: true,
+            properties: {
+              salary: { type: 'number', nullable: true },
+              joiningDate: { type: 'string', format: 'date-time', nullable: true },
+              expiresAt: { type: 'string', format: 'date-time', nullable: true },
+              acceptedAt: { type: 'string', format: 'date-time', nullable: true },
+            },
+          },
+          stageHistory: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                fromStage: { type: 'string', nullable: true },
+                toStage: { type: 'string' },
+                changedBy: { type: 'string', nullable: true },
+                actorRole: { type: 'string', enum: ['student', 'recruiter', 'admin', 'system'] },
+                reason: { type: 'string' },
+                overrideTerminal: { type: 'boolean' },
+                timestamp: { type: 'string', format: 'date-time' },
+              },
+            },
           },
           resumeName: { type: 'string', example: 'Aarav_Resume.pdf' },
           coverLetter: { type: 'string', nullable: true, maxLength: 3000 },
@@ -772,11 +800,63 @@ export const swaggerDefinition = {
         properties: {
           stage: {
             type: 'string',
-            minLength: 1,
-            description: 'Target pipeline stage (normalized to canonical application status).',
+            enum: ['applied', 'screening', 'shortlisted', 'assessment', 'interview', 'offer', 'hired', 'rejected'],
+            description: 'Target canonical pipeline stage validated by pipelineStateMachine.',
             example: 'shortlisted',
           },
+          reason: {
+            type: 'string',
+            maxLength: 1000,
+            nullable: true,
+            description: 'Required when rejecting a candidate (>= 3 chars) or overriding a terminal stage (>= 5 chars).',
+          },
           note: { type: 'string', maxLength: 2000, nullable: true },
+          overrideTerminal: {
+            type: 'boolean',
+            default: false,
+            description: 'Must be true (with a meaningful reason) to reopen a hired or rejected application. Cannot override candidate-initiated withdrawn applications.',
+          },
+          offerDetails: {
+            type: 'object',
+            nullable: true,
+            properties: {
+              salary: { type: 'number', minimum: 1 },
+              joiningDate: { type: 'string', format: 'date-time' },
+              expiresAt: { type: 'string', format: 'date-time' },
+              acceptedAt: { type: 'string', format: 'date-time' },
+            },
+          },
+        },
+      },
+      BulkUpdateStageRequest: {
+        type: 'object',
+        required: ['applicationIds', 'stage'],
+        properties: {
+          applicationIds: {
+            type: 'array',
+            minItems: 1,
+            maxItems: 50,
+            items: { type: 'string' },
+            example: ['app-101', 'app-102'],
+          },
+          stage: {
+            type: 'string',
+            enum: ['applied', 'screening', 'shortlisted', 'assessment', 'interview', 'offer', 'hired', 'rejected'],
+            example: 'interview',
+          },
+          reason: { type: 'string', maxLength: 1000, nullable: true },
+          note: { type: 'string', maxLength: 2000, nullable: true },
+          overrideTerminal: { type: 'boolean', default: false },
+          offerDetails: {
+            type: 'object',
+            nullable: true,
+            properties: {
+              salary: { type: 'number', minimum: 1 },
+              joiningDate: { type: 'string', format: 'date-time' },
+              expiresAt: { type: 'string', format: 'date-time' },
+              acceptedAt: { type: 'string', format: 'date-time' },
+            },
+          },
         },
       },
       ScheduleInterviewRequest: {
