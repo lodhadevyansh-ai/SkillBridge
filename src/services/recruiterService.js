@@ -455,4 +455,84 @@ export const recruiterService = {
       throw error
     }
   },
+
+  /**
+   * Phase 3.4: Create a reusable assessment for an owned job
+   */
+  async createAssessment(payload) {
+    try {
+      const response = await apiClient.post('/assessments', payload)
+      if (response.data && response.data.success) {
+        return response.data.data || response.data.assessment
+      }
+      throw new Error(response.data?.message || 'Failed to create assessment')
+    } catch (err) {
+      const msg = err.response?.data?.message || err.message || 'Failed to create assessment'
+      const error = new Error(msg)
+      error.status = err.response?.status
+      error.code = err.response?.data?.code
+      throw error
+    }
+  },
+
+  /**
+   * Phase 3.4: List assessments and candidate submissions for an owned job
+   */
+  async listJobAssessments(jobId) {
+    try {
+      const response = await apiClient.get(`/assessments/job/${jobId}`)
+      if (response.data && response.data.success) {
+        return response.data.data
+      }
+      throw new Error(response.data?.message || 'Failed to load job assessments')
+    } catch (err) {
+      const msg = err.response?.data?.message || err.message || 'Failed to load job assessments'
+      const error = new Error(msg)
+      error.status = err.response?.status
+      error.code = err.response?.data?.code
+      throw error
+    }
+  },
+
+  /**
+   * Phase 3.4: Assign an assessment to one or more candidate applications
+   */
+  async assignAssessment(assessmentId, payload) {
+    try {
+      const response = await apiClient.post(`/assessments/${assessmentId}/assign`, payload)
+      if (response.data && response.data.success) {
+        return response.data.data
+      }
+      throw new Error(response.data?.message || 'Failed to assign assessment')
+    } catch (err) {
+      const msg = err.response?.data?.message || err.message || 'Failed to assign assessment'
+      const error = new Error(msg)
+      error.status = err.response?.status
+      error.code = err.response?.data?.code
+      throw error
+    }
+  },
+
+  /**
+   * Phase 3.4: Grade a candidate assessment submission
+   */
+  async gradeSubmission(submissionId, payload) {
+    try {
+      const response = await apiClient.patch(`/assessments/submissions/${submissionId}/grade`, payload)
+      if (response.data && response.data.success) {
+        return {
+          submission: response.data.data || response.data.submission,
+          autoAdvanceResult: response.data.autoAdvanceResult || null,
+          message: response.data.message || 'Submission graded successfully.',
+        }
+      }
+      throw new Error(response.data?.message || 'Failed to grade submission')
+    } catch (err) {
+      const msg = err.response?.data?.message || err.message || 'Failed to grade submission'
+      const error = new Error(msg)
+      error.status = err.response?.status
+      error.code = err.response?.data?.code
+      throw error
+    }
+  },
 }

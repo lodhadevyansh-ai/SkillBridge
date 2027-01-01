@@ -36,6 +36,7 @@ const StudentApplications = lazy(() => import('../pages/student/StudentApplicati
 const StudentAnalytics = lazy(() => import('../pages/student/StudentAnalytics').then((m) => ({ default: m.StudentAnalytics })))
 const StudentSavedJobs = lazy(() => import('../pages/student/StudentSavedJobs').then((m) => ({ default: m.StudentSavedJobs })))
 const StudentSkillGap = lazy(() => import('../pages/student/StudentSkillGap').then((m) => ({ default: m.StudentSkillGap })))
+const StudentAssessments = lazy(() => import('../pages/student/StudentAssessments').then((m) => ({ default: m.StudentAssessments })))
 const StudentProfile = lazy(() => import('../pages/student/StudentProfile').then((m) => ({ default: m.StudentProfile })))
 const StudentSettings = lazy(() => import('../pages/student/StudentSettings').then((m) => ({ default: m.StudentSettings })))
 
@@ -93,6 +94,7 @@ export function AppRoutes() {
           <Route path="analytics" element={<StudentAnalytics />} />
           <Route path="saved-jobs" element={<StudentSavedJobs />} />
           <Route path="skill-gap" element={<StudentSkillGap />} />
+          <Route path="assessments" element={<StudentAssessments />} />
           <Route path="profile" element={<StudentProfile />} />
           <Route path="settings" element={<StudentSettings />} />
         </Route>

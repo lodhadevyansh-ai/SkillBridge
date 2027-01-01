@@ -247,6 +247,12 @@ Recruiters can toggle between **List View** and an interactive **Kanban Board** 
 - **Optimistic Drag-and-Drop & Bulk Actions:** Built with `@dnd-kit/core` (mouse, touch, and keyboard accessible with ARIA announcements), optimistic stage transitions with automatic rollback on backend `400 INVALID_STAGE_TRANSITION` / `403` / network errors, required rejection-reason prompt when dropping into `Rejected`, client-side name/skill/match filters, and atomic single-request bulk stage movement & bulk rejection via `BulkActionToolbar.jsx` + `POST /api/recruiter/candidates/bulk-stage`.
 - **Real-Time Sync Note:** Live multi-recruiter Socket.IO updates are deferred to Phase 5.3.
 
+### Assessment Management (Phase 3.4)
+Recruiters and students share an end-to-end assessment lifecycle under `/api/assessments` (`Assessment` and `AssessmentSubmission` models):
+- **Recruiter Authoring & Assignment:** `POST /api/assessments`, `GET /api/assessments/job/:jobId`, and `POST /api/assessments/:id/assign` allow recruiters to create `coding`, `design`, `case_study`, or `mcq` assessments with validated HTTP/HTTPS resource links, `maxScore`, `passingScore <= maxScore`, `defaultDeadlineDays`, and `autoAdvanceOnPass`, and assign them to owned candidates (transitioning stages via `pipelineStateMachine` and preventing duplicate assignments with `409 DUPLICATE_ASSESSMENT_ASSIGNMENT`).
+- **Student Submission & Deadline Enforcement:** `GET /api/assessments/student` and `POST /api/assessments/submissions/:id/submit` (at `/student/assessments`) enforce inclusive server-time deadlines (`now <= dueAt`), automatically expire overdue assignments (`400 ASSESSMENT_DEADLINE_EXCEEDED`), block executable URL extensions, and prevent duplicate submissions.
+- **Rubric Grading & Optional Auto-Advance:** `PATCH /api/assessments/submissions/:id/grade` derives `passed = score >= passingScore` strictly server-side, stores rubric breakdowns and feedback, dispatches idempotent `assessmentAssigned` / `assessmentGraded` email + in-app notifications, and optionally advances passing candidates via `pipelineStateMachine` (preserving the grade with a clear warning if the pipeline transition is blocked).
+
 ---
 
 ## Testing & Quality Assurance
@@ -255,7 +261,7 @@ SkillBridge uses **Vitest** with **V8 coverage enforcement** across both fronten
 
 ### Frontend Commands
 ```bash
-# Run frontend unit, component & integration tests (82 tests)
+# Run frontend unit, component & integration tests (85 tests)
 npm test
 
 # Run frontend tests with V8 coverage (enforces >= 70% line coverage)
@@ -270,7 +276,7 @@ npm run build
 
 ### Backend Commands
 ```bash
-# Run isolated backend Vitest suites against MongoMemoryReplSet (161 tests)
+# Run isolated backend Vitest suites against MongoMemoryReplSet (164 tests)
 npm --prefix server test
 
 # Run offline recommendation evaluation benchmark (Baseline vs Hybrid)

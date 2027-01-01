@@ -3,6 +3,7 @@ import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   Bookmark,
   Briefcase,
+  ClipboardCheck,
   Compass,
   GitBranch,
   LayoutDashboard,
@@ -26,6 +27,7 @@ export function StudentLayout() {
     { id: '/student/dashboard', label: 'Overview', icon: LayoutDashboard },
     { id: '/student/jobs', label: 'Find Jobs', icon: Compass },
     { id: '/student/applications', label: 'My Applications', icon: Briefcase },
+    { id: '/student/assessments', label: 'Assessments', icon: ClipboardCheck },
     { id: '/student/analytics', label: 'Analytics', icon: BarChart3 },
     { id: '/student/saved-jobs', label: 'Saved Jobs', icon: Bookmark },
     { id: '/student/skill-gap', label: 'Skill Roadmap', icon: GitBranch },

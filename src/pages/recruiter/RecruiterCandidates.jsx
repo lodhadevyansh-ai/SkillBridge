@@ -24,6 +24,7 @@ import {
   Plus,
   LayoutGrid,
   List,
+  ClipboardCheck,
 } from 'lucide-react'
 import {
   Badge,
@@ -38,6 +39,7 @@ import {
   EmptyState,
 } from '../../components/ui'
 import { KanbanBoard } from '../../components/recruiter/KanbanBoard'
+import { AssessmentManagerModal } from '../../components/recruiter/AssessmentManagerModal'
 import { recruiterService } from '../../services/recruiterService'
 import {
   APPLICATION_STATUS,
@@ -83,6 +85,8 @@ export function RecruiterCandidates() {
   const [stageFilter, setStageFilter] = useState('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [viewMode, setViewMode] = useState('list') // 'list' | 'kanban'
+  const [isAssessmentModalOpen, setIsAssessmentModalOpen] = useState(false)
+  const [jobAssessments, setJobAssessments] = useState([])
 
   // Selected candidate for detail pane
   const [selectedCandidate, setSelectedCandidate] = useState(null)
@@ -428,6 +432,27 @@ export function RecruiterCandidates() {
                 <span>Kanban Board</span>
               </button>
             </div>
+
+            <Button
+              size="sm"
+              variant="outline"
+              leftIcon={ClipboardCheck}
+              onClick={async () => {
+                const targetJobId =
+                  selectedJobId !== 'all' ? selectedJobId : selectedCandidate?.jobId || recruiterJobs[0]?.id
+                if (targetJobId) {
+                  try {
+                    const res = await recruiterService.listJobAssessments(targetJobId)
+                    setJobAssessments(res?.assessments || [])
+                  } catch {
+                    setJobAssessments([])
+                  }
+                }
+                setIsAssessmentModalOpen(true)
+              }}
+            >
+              Assessments
+            </Button>
 
             <Link to="/recruiter/jobs/create">
               <Button size="sm" leftIcon={Plus}>
@@ -1294,6 +1319,19 @@ export function RecruiterCandidates() {
           </div>
         </div>
       </Modal>
+
+      {isAssessmentModalOpen && (
+        <AssessmentManagerModal
+          isOpen={isAssessmentModalOpen}
+          onClose={() => setIsAssessmentModalOpen(false)}
+          jobId={selectedJobId !== 'all' ? selectedJobId : selectedCandidate?.jobId || recruiterJobs[0]?.id || ''}
+          existingAssessments={jobAssessments}
+          candidates={candidates}
+          initialSelectedApplicationIds={selectedCandidate ? [selectedCandidate.id] : []}
+          onAssessmentCreated={(created) => setJobAssessments((prev) => [created, ...prev])}
+          onAssessmentAssigned={() => showToast('Assessment assigned to selected candidate(s).')}
+        />
+      )}
     </div>
   )
 }

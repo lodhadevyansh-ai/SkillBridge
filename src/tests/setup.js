@@ -90,6 +90,10 @@ vi.mock('../services/recruiterService', () => ({
       columns: [],
       totalCandidates: 0,
     }),
+    createAssessment: vi.fn().mockResolvedValue({ id: 'asmt-1', title: 'Mock Assessment', type: 'coding', maxScore: 100, passingScore: 60 }),
+    listJobAssessments: vi.fn().mockResolvedValue({ assessments: [], submissions: [] }),
+    assignAssessment: vi.fn().mockResolvedValue({ assignedCount: 1, submissions: [] }),
+    gradeSubmission: vi.fn().mockResolvedValue({ submission: { id: 'asub-1', status: 'graded', passed: true, score: 85 }, autoAdvanceResult: null, message: 'Graded' }),
     scheduleInterview: vi.fn().mockResolvedValue({ success: true }),
     addCandidateNote: vi.fn().mockResolvedValue({ success: true }),
     getDashboardStats: vi.fn().mockResolvedValue(mockRecruiterDashboard.stats),
@@ -118,6 +122,8 @@ vi.mock('../services/studentService', () => ({
       supportedRoles: ['Frontend Developer', 'Backend Developer'],
     }),
     updateRoadmapSkillProgress: vi.fn().mockResolvedValue({ roadmap: null, profileSynced: false }),
+    getAssessments: vi.fn().mockResolvedValue({ assessments: [], pagination: { total: 0 } }),
+    submitAssessment: vi.fn().mockResolvedValue({ id: 'asub-1', status: 'submitted' }),
   },
 }))
 

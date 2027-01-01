@@ -320,6 +320,68 @@ export const emailService = {
     })
   },
 
+  async sendAssessmentAssignedEmail({
+    email,
+    candidateName,
+    assessmentTitle,
+    assessmentType,
+    summary,
+    dueDate,
+    roleTitle,
+    submissionId,
+  }) {
+    if (!email) return { success: false, skipped: true, reason: 'No recipient email' }
+    const baseUrl = process.env.CLIENT_URL || process.env.FRONTEND_URL || 'http://localhost:5173'
+    const tpl = emailTemplates.assessmentAssigned({
+      candidateName,
+      assessmentTitle,
+      assessmentType,
+      summary,
+      dueDate,
+      roleTitle,
+      assessmentsUrl: `${baseUrl.replace(/\/$/, '')}/student/assessments`,
+    })
+    return this.sendEmail({
+      to: email,
+      subject: tpl.subject,
+      html: tpl.html,
+      text: tpl.text,
+      idempotencyKey: submissionId ? `assessment-assigned-${submissionId}` : null,
+      metadata: { type: 'assessment_assigned', submissionId },
+    })
+  },
+
+  async sendAssessmentGradedEmail({
+    email,
+    candidateName,
+    assessmentTitle,
+    score,
+    maxScore,
+    passed,
+    feedback,
+    submissionId,
+  }) {
+    if (!email) return { success: false, skipped: true, reason: 'No recipient email' }
+    const baseUrl = process.env.CLIENT_URL || process.env.FRONTEND_URL || 'http://localhost:5173'
+    const tpl = emailTemplates.assessmentGraded({
+      candidateName,
+      assessmentTitle,
+      score,
+      maxScore,
+      passed,
+      feedback,
+      assessmentsUrl: `${baseUrl.replace(/\/$/, '')}/student/assessments`,
+    })
+    return this.sendEmail({
+      to: email,
+      subject: tpl.subject,
+      html: tpl.html,
+      text: tpl.text,
+      idempotencyKey: submissionId ? `assessment-graded-${submissionId}` : null,
+      metadata: { type: 'assessment_graded', submissionId },
+    })
+  },
+
   /**
    * Retrieve recent delivery logs (returns in-memory buffer synchronously for dev/test; use getDeliveryLogsAsync for MongoDB)
    */

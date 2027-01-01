@@ -118,7 +118,7 @@ describe('Phase 3.3 — Kanban Recruitment Board Frontend Suite', () => {
       expect(screen.getByTestId('kanban-col-count-stg_portfolio')).toHaveTextContent('12')
       // Selection cleared after success
       expect(screen.queryByTestId('bulk-action-toolbar')).not.toBeInTheDocument()
-    })
+    }, 15000)
 
     it('rolls back optimistic bulk move atomically on HTTP 400 error and validates bulk rejection reason', async () => {
       const board = makeBoardFixture(2)

@@ -141,5 +141,51 @@ export const studentService = {
     }
     throw new Error(response.data?.message || 'Failed to update learning progress')
   },
+
+  /**
+   * Phase 3.4: Retrieve assessments assigned to the authenticated student
+   */
+  async getAssessments({ status = 'all', page = 1, limit = 20 } = {}) {
+    try {
+      const response = await apiClient.get('/assessments/student', {
+        params: { status, page, limit },
+      })
+      if (response.data && response.data.success) {
+        return {
+          assessments: response.data.data || response.data.assessments || [],
+          pagination: response.data.pagination || null,
+        }
+      }
+      throw new Error(response.data?.message || 'Failed to load assessments')
+    } catch (err) {
+      const msg = err.response?.data?.message || err.message || 'Failed to load assessments'
+      const error = new Error(msg)
+      error.status = err.response?.status
+      error.code = err.response?.data?.code
+      throw error
+    }
+  },
+
+  /**
+   * Phase 3.4: Submit student work for an assigned assessment before dueAt
+   */
+  async submitAssessment(submissionId, { submissionUrl, submissionNotes = '' }) {
+    try {
+      const response = await apiClient.post(`/assessments/submissions/${submissionId}/submit`, {
+        submissionUrl,
+        submissionNotes,
+      })
+      if (response.data && response.data.success) {
+        return response.data.data || response.data.submission
+      }
+      throw new Error(response.data?.message || 'Failed to submit assessment')
+    } catch (err) {
+      const msg = err.response?.data?.message || err.message || 'Failed to submit assessment'
+      const error = new Error(msg)
+      error.status = err.response?.status
+      error.code = err.response?.data?.code
+      throw error
+    }
+  },
 }
 

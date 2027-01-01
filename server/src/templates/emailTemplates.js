@@ -345,5 +345,111 @@ ${verifyUrl}
 
     return { subject, html, text }
   },
+
+  /**
+   * 8. Assessment Assigned (Phase 3.4)
+   */
+  assessmentAssigned({
+    candidateName,
+    assessmentTitle,
+    assessmentType,
+    summary,
+    dueDate,
+    roleTitle,
+    assessmentsUrl = 'http://localhost:5173/student/assessments',
+  }) {
+    const esc = (v) =>
+      String(v || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+
+    const safeName = esc(candidateName || 'Candidate')
+    const safeTitle = esc(assessmentTitle || 'Skill Assessment')
+    const safeType = esc(String(assessmentType || 'coding').replace('_', ' '))
+    const safeRole = esc(roleTitle || 'your application')
+    const safeDue = esc(dueDate || 'See dashboard')
+    const safeSummary = esc(String(summary || '').slice(0, 300))
+
+    const subject = `New Assessment Assigned: ${assessmentTitle}`
+
+    const html = wrapInEmailLayout(
+      subject,
+      `
+      <h1 class="title">New Assessment Assigned</h1>
+      <p class="body-text">
+        Hi ${safeName}, you have been assigned an assessment for <strong>${safeRole}</strong>. Please review the instructions and submit your work before the deadline.
+      </p>
+      <div class="info-box">
+        <div class="info-row"><span class="info-label">Assessment</span><span class="info-value">${safeTitle}</span></div>
+        <div class="info-row"><span class="info-label">Type</span><span class="info-value" style="text-transform: capitalize;">${safeType}</span></div>
+        <div class="info-row"><span class="info-label">Due Date</span><span class="info-value">${safeDue}</span></div>
+      </div>
+      ${safeSummary ? `<p class="body-text">${safeSummary}</p>` : ''}
+      <a href="${esc(assessmentsUrl)}" class="btn">View &amp; Submit Assessment →</a>
+      `
+    )
+
+    const text = `Hi ${candidateName || 'Candidate'},
+You have been assigned "${assessmentTitle}" (${assessmentType}) for ${roleTitle || 'your application'}.
+Due date: ${dueDate}
+View and submit here: ${assessmentsUrl}
+- SkillBridge Team`
+
+    return { subject, html, text }
+  },
+
+  /**
+   * 9. Assessment Graded (Phase 3.4)
+   */
+  assessmentGraded({
+    candidateName,
+    assessmentTitle,
+    score,
+    maxScore,
+    passed,
+    feedback,
+    assessmentsUrl = 'http://localhost:5173/student/assessments',
+  }) {
+    const esc = (v) =>
+      String(v || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+
+    const safeName = esc(candidateName || 'Candidate')
+    const safeTitle = esc(assessmentTitle || 'Skill Assessment')
+    const safeFeedback = esc(feedback || 'No additional comments provided.')
+    const outcomeText = passed ? 'Passed' : 'Not Passed'
+    const outcomeColor = passed ? '#10B981' : '#EF4444'
+    const subject = `Assessment Graded: ${assessmentTitle}`
+
+    const html = wrapInEmailLayout(
+      subject,
+      `
+      <h1 class="title">Your Assessment Has Been Graded</h1>
+      <p class="body-text">
+        Hi ${safeName}, your submission for <strong>${safeTitle}</strong> has been evaluated.
+      </p>
+      <div class="info-box">
+        <div class="info-row"><span class="info-label">Score</span><span class="info-value">${Number(score)} / ${Number(maxScore)}</span></div>
+        <div class="info-row"><span class="info-label">Result</span><span class="info-value" style="color: ${outcomeColor};">${outcomeText}</span></div>
+      </div>
+      <p class="body-text"><strong>Recruiter Feedback:</strong> ${safeFeedback}</p>
+      <a href="${esc(assessmentsUrl)}" class="btn">View Full Breakdown →</a>
+      `
+    )
+
+    const text = `Hi ${candidateName || 'Candidate'},
+Your submission for "${assessmentTitle}" has been graded.
+Score: ${score}/${maxScore} (${outcomeText})
+Feedback: ${feedback || 'No additional comments provided.'}
+View details: ${assessmentsUrl}
+- SkillBridge Team`
+
+    return { subject, html, text }
+  },
 }
 

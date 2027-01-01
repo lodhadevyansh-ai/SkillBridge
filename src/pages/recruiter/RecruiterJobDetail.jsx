@@ -15,6 +15,8 @@ import {
   AlertTriangle,
   LayoutGrid,
   List,
+  ClipboardCheck,
+  Award,
 } from 'lucide-react'
 import {
   Badge,
@@ -27,6 +29,8 @@ import {
 } from '../../components/ui'
 import { PipelineBuilderModal } from '../../components/recruiter/PipelineBuilderModal'
 import { KanbanBoard } from '../../components/recruiter/KanbanBoard'
+import { AssessmentManagerModal } from '../../components/recruiter/AssessmentManagerModal'
+import { AssessmentGradingDrawer } from '../../components/recruiter/AssessmentGradingDrawer'
 import { recruiterService } from '../../services/recruiterService'
 
 export function RecruiterJobDetail() {
@@ -50,6 +54,13 @@ export function RecruiterJobDetail() {
   const [isPipelineModalOpen, setIsPipelineModalOpen] = useState(false)
   const [assigningTemplate, setAssigningTemplate] = useState(false)
   const [candidateViewMode, setCandidateViewMode] = useState('list') // 'list' | 'kanban'
+
+  // Phase 3.4: Assessment Management State
+  const [jobAssessments, setJobAssessments] = useState([])
+  const [jobSubmissions, setJobSubmissions] = useState([])
+  const [jobCandidates, setJobCandidates] = useState([])
+  const [isAssessmentModalOpen, setIsAssessmentModalOpen] = useState(false)
+  const [gradingSubmission, setGradingSubmission] = useState(null)
 
   const showToast = (msg) => {
     setToastMessage(msg)
@@ -86,21 +97,36 @@ export function RecruiterJobDetail() {
     }
   }, [id])
 
-  // Load assigned job pipeline and saved templates
+  // Load assigned job pipeline, saved templates, assessments, and job candidates
   useEffect(() => {
     let active = true
     Promise.all([
       recruiterService.getJobPipeline(id).catch(() => null),
       recruiterService.listPipelines({ limit: 50 }).catch(() => ({ pipelines: [] })),
-    ]).then(([pipe, tplRes]) => {
+      recruiterService.listJobAssessments(id).catch(() => ({ assessments: [], submissions: [] })),
+      recruiterService.getCandidates({ jobId: id }).catch(() => []),
+    ]).then(([pipe, tplRes, asmtRes, cands]) => {
       if (!active) return
       if (pipe) setJobPipeline(pipe)
       setSavedTemplates(tplRes?.pipelines || [])
+      setJobAssessments(asmtRes?.assessments || [])
+      setJobSubmissions(asmtRes?.submissions || [])
+      setJobCandidates(Array.isArray(cands) ? cands : [])
     })
     return () => {
       active = false
     }
   }, [id])
+
+  const refreshJobAssessments = async () => {
+    try {
+      const asmtRes = await recruiterService.listJobAssessments(id)
+      setJobAssessments(asmtRes?.assessments || [])
+      setJobSubmissions(asmtRes?.submissions || [])
+    } catch {
+      // ignore
+    }
+  }
 
   const handleSaveJobPipeline = async (payload, meta) => {
     setPipelineError(null)
@@ -658,6 +684,102 @@ export function RecruiterJobDetail() {
         )}
       </Card>
 
+      {/* Phase 3.4: Assessments & Submissions Section */}
+      <Card className="p-6 space-y-4" data-testid="job-detail-assessments-section">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+          <div className="flex items-center gap-2">
+            <ClipboardCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                Assessments &amp; Candidate Submissions
+              </h2>
+              <p className="text-xs text-slate-500">
+                Create coding, design, or case-study assessments, assign to candidates, and grade submitted work.
+              </p>
+            </div>
+          </div>
+
+          <Button
+            size="sm"
+            variant="outline"
+            leftIcon={ClipboardCheck}
+            onClick={() => setIsAssessmentModalOpen(true)}
+          >
+            Manage Assessments
+          </Button>
+        </div>
+
+        {jobAssessments.length === 0 ? (
+          <p className="text-xs text-slate-500">
+            No assessments created for this role yet. Click <strong>Manage Assessments</strong> to create and assign one.
+          </p>
+        ) : (
+          <div className="space-y-3">
+            <div className="flex flex-wrap gap-2">
+              {jobAssessments.map((a) => (
+                <div
+                  key={a.id}
+                  className="px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 text-xs flex items-center gap-2"
+                >
+                  <span className="font-semibold text-slate-900 dark:text-white">{a.title}</span>
+                  <Badge variant="neutral">{a.type}</Badge>
+                  <span className="text-slate-400">Pass: {a.passingScore}/{a.maxScore}</span>
+                </div>
+              ))}
+            </div>
+
+            {jobSubmissions.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Candidate Submissions ({jobSubmissions.length})
+                </p>
+                {jobSubmissions.map((sub) => (
+                  <div
+                    key={sub.id}
+                    className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-slate-50/70 dark:bg-slate-900/50 border border-slate-200/80 dark:border-slate-800 text-xs"
+                  >
+                    <div>
+                      <span className="font-bold text-slate-900 dark:text-white">
+                        {sub.candidateName}
+                      </span>
+                      <span className="text-slate-400 ml-2">{sub.assessmentTitle}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Badge
+                        variant={
+                          sub.status === 'graded'
+                            ? sub.passed
+                              ? 'success'
+                              : 'error'
+                            : sub.status === 'submitted'
+                            ? 'indigo'
+                            : sub.status === 'expired'
+                            ? 'error'
+                            : 'warning'
+                        }
+                      >
+                        {sub.status === 'graded'
+                          ? `${sub.passed ? 'Passed' : 'Failed'} (${sub.score}/${sub.maxScore})`
+                          : sub.status}
+                      </Badge>
+                      {sub.status === 'submitted' && (
+                        <Button
+                          size="sm"
+                          leftIcon={Award}
+                          onClick={() => setGradingSubmission(sub)}
+                        >
+                          Grade
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </Card>
+
       {/* Delete Confirmation Modal */}
       <Modal
         isOpen={showDeleteModal}
@@ -699,6 +821,33 @@ export function RecruiterJobDetail() {
           initialPipeline={jobPipeline}
           showSaveAsTemplateOption={true}
           onSave={handleSaveJobPipeline}
+        />
+      )}
+
+      {isAssessmentModalOpen && (
+        <AssessmentManagerModal
+          isOpen={isAssessmentModalOpen}
+          onClose={() => setIsAssessmentModalOpen(false)}
+          jobId={job.id}
+          existingAssessments={jobAssessments}
+          candidates={jobCandidates}
+          onAssessmentCreated={(created) => setJobAssessments((prev) => [created, ...prev])}
+          onAssessmentAssigned={() => {
+            refreshJobAssessments()
+            showToast('Assessment assigned and candidate pipeline updated.')
+          }}
+        />
+      )}
+
+      {gradingSubmission && (
+        <AssessmentGradingDrawer
+          isOpen={Boolean(gradingSubmission)}
+          onClose={() => setGradingSubmission(null)}
+          submission={gradingSubmission}
+          onGraded={(res) => {
+            refreshJobAssessments()
+            showToast(res.message || 'Submission graded successfully.')
+          }}
         />
       )}
     </div>
