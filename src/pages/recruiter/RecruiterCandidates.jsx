@@ -22,6 +22,8 @@ import {
   Eye,
   Send,
   Plus,
+  LayoutGrid,
+  List,
 } from 'lucide-react'
 import {
   Badge,
@@ -35,6 +37,7 @@ import {
   Skeleton,
   EmptyState,
 } from '../../components/ui'
+import { KanbanBoard } from '../../components/recruiter/KanbanBoard'
 import { recruiterService } from '../../services/recruiterService'
 import {
   APPLICATION_STATUS,
@@ -75,10 +78,11 @@ export function RecruiterCandidates() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
 
-  // Filters
+  // Filters & View Mode
   const [selectedJobId, setSelectedJobId] = useState(initialJobId)
   const [stageFilter, setStageFilter] = useState('all')
   const [searchQuery, setSearchQuery] = useState('')
+  const [viewMode, setViewMode] = useState('list') // 'list' | 'kanban'
 
   // Selected candidate for detail pane
   const [selectedCandidate, setSelectedCandidate] = useState(null)
@@ -390,7 +394,41 @@ export function RecruiterCandidates() {
         title="Candidate Management & Evaluation"
         subtitle="Review applicants, inspect verified credentials, schedule interviews, and collaborate with internal notes."
         action={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Phase 3.3: List / Kanban View Switcher */}
+            <div
+              className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+              role="group"
+              aria-label="Candidate view mode"
+            >
+              <button
+                type="button"
+                aria-pressed={viewMode === 'list'}
+                onClick={() => setViewMode('list')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  viewMode === 'list'
+                    ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-2xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <List className="w-3.5 h-3.5" />
+                <span>List View</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === 'kanban'}
+                onClick={() => setViewMode('kanban')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  viewMode === 'kanban'
+                    ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-2xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                <span>Kanban Board</span>
+              </button>
+            </div>
+
             <Link to="/recruiter/jobs/create">
               <Button size="sm" leftIcon={Plus}>
                 Post New Role
@@ -477,8 +515,18 @@ export function RecruiterCandidates() {
         </div>
       </Card>
 
-      {/* Main Split-Screen Master-Detail Layout */}
-      {loading ? (
+      {/* Phase 3.3: Kanban Board Presentation Mode OR Existing Master-Detail List View */}
+      {viewMode === 'kanban' ? (
+        <KanbanBoard
+          jobId={selectedJobId !== 'all' ? selectedJobId : recruiterJobs[0]?.id || ''}
+          externalSearch={searchQuery}
+          onInspectCandidate={(cand) => {
+            const match = candidates.find((c) => c.id === (cand.applicationId || cand.id))
+            if (match) setSelectedCandidate(match)
+            setViewMode('list')
+          }}
+        />
+      ) : loading ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-5 space-y-3">
             {[1, 2, 3, 4].map((i) => (

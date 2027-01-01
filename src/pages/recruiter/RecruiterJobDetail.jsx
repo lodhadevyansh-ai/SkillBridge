@@ -13,6 +13,8 @@ import {
   GitBranch,
   Sliders,
   AlertTriangle,
+  LayoutGrid,
+  List,
 } from 'lucide-react'
 import {
   Badge,
@@ -24,6 +26,7 @@ import {
   Select,
 } from '../../components/ui'
 import { PipelineBuilderModal } from '../../components/recruiter/PipelineBuilderModal'
+import { KanbanBoard } from '../../components/recruiter/KanbanBoard'
 import { recruiterService } from '../../services/recruiterService'
 
 export function RecruiterJobDetail() {
@@ -46,6 +49,7 @@ export function RecruiterJobDetail() {
   const [pipelineError, setPipelineError] = useState(null)
   const [isPipelineModalOpen, setIsPipelineModalOpen] = useState(false)
   const [assigningTemplate, setAssigningTemplate] = useState(false)
+  const [candidateViewMode, setCandidateViewMode] = useState('list') // 'list' | 'kanban'
 
   const showToast = (msg) => {
     setToastMessage(msg)
@@ -585,6 +589,74 @@ export function RecruiterJobDetail() {
           </Card>
         </div>
       </div>
+
+      {/* Phase 3.3: Job Candidate Pipeline Switcher (List / Kanban Board) */}
+      <Card className="p-6 space-y-4" data-testid="job-detail-candidates-section">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+              Candidate Pipeline for {job.title}
+            </h2>
+            <p className="text-xs text-slate-500">
+              Switch between candidate list overview and the interactive drag-and-drop Kanban board.
+            </p>
+          </div>
+
+          <div
+            className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 self-start sm:self-auto"
+            role="group"
+            aria-label="Job candidate view mode"
+          >
+            <button
+              type="button"
+              aria-pressed={candidateViewMode === 'list'}
+              onClick={() => setCandidateViewMode('list')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                candidateViewMode === 'list'
+                  ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-2xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <List className="w-3.5 h-3.5" />
+              <span>List View</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={candidateViewMode === 'kanban'}
+              onClick={() => setCandidateViewMode('kanban')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                candidateViewMode === 'kanban'
+                  ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-2xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span>Kanban Board</span>
+            </button>
+          </div>
+        </div>
+
+        {candidateViewMode === 'kanban' ? (
+          <KanbanBoard
+            jobId={job.id}
+            onInspectCandidate={(cand) =>
+              navigate(`/recruiter/candidates?jobId=${job.id}&candidateId=${cand.applicationId || cand.id}`)
+            }
+          />
+        ) : (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-800 text-xs">
+            <span className="text-slate-600 dark:text-slate-300">
+              {job.applicantsCount || 0} total applicant{(job.applicantsCount || 0) === 1 ? '' : 's'} ·{' '}
+              {job.shortlistedCount || 0} shortlisted. Open the full candidate list or switch to the Kanban Board to drag candidates across stages.
+            </span>
+            <Link to={`/recruiter/candidates?jobId=${job.id}`}>
+              <Button size="sm" variant="outline" leftIcon={Users}>
+                Open Full Candidate List
+              </Button>
+            </Link>
+          </div>
+        )}
+      </Card>
 
       {/* Delete Confirmation Modal */}
       <Modal

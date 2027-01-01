@@ -6,6 +6,7 @@ import {
   updateRecruiterProfile,
   getRecruiterJobs,
   getRecruiterJobById,
+  getJobBoard,
   createJob,
   updateJob,
   publishJob,
@@ -451,6 +452,44 @@ router.put(
   validateBody(assignJobPipelineSchema),
   assignJobPipeline
 )
+
+/**
+ * @openapi
+ * /api/recruiter/jobs/{jobId}/board:
+ *   get:
+ *     operationId: getRecruiterJobBoard
+ *     tags: [Recruiters, Pipelines, Applications]
+ *     summary: Retrieve Kanban board columns and grouped candidate cards for an owned job
+ *     description: Resolves the job's assigned HiringPipeline (or initializes the default pipeline idempotently for legacy jobs) and returns ordered stage columns with grouped candidate cards and accurate counts using batched lean queries.
+ *     x-required-role: recruiter
+ *     security:
+ *       - bearerAuth: []
+ *       - accessTokenCookie: []
+ *     parameters:
+ *       - in: path
+ *         name: jobId
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       '200':
+ *         description: Kanban board payload retrieved.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 data: { $ref: '#/components/schemas/JobBoardData' }
+ *       '400':
+ *         $ref: '#/components/responses/BadRequest'
+ *       '401':
+ *         $ref: '#/components/responses/Unauthorized'
+ *       '403':
+ *         $ref: '#/components/responses/Forbidden'
+ *       '404':
+ *         $ref: '#/components/responses/NotFound'
+ */
+router.get('/jobs/:jobId/board', authenticateToken, requireRole('recruiter'), getJobBoard)
 router.put('/jobs/:id', authenticateToken, requireRole('recruiter'), validateBody(updateJobSchema), updateJob)
 
 /**

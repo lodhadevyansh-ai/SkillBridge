@@ -241,6 +241,12 @@ Recruiters can create reusable company pipeline templates and customize independ
 - **Dynamic State Machine & Analytics Compatibility:** `pipelineStateMachine.js` enforces each job's `allowedNextStageIds` and `autoNotifyCandidate` flags while mapping every custom stage to a canonical `canonicalCategory` so `Application.status`, `Job.stageCounts`, and analytics remain consistent.
 - **Frontend Pipeline Builder:** `PipelineBuilderModal.jsx` (`@dnd-kit/sortable` + keyboard reordering) integrated into `RecruiterJobCreate.jsx` and `RecruiterJobDetail.jsx`.
 
+### Kanban Recruitment Board (Phase 3.3)
+Recruiters can toggle between **List View** and an interactive **Kanban Board** on both `/recruiter/candidates` and `/recruiter/jobs/:id`:
+- **Dynamic Board API (`GET /api/recruiter/jobs/:jobId/board`):** Generates columns dynamically from the job's `HiringPipeline`, groups candidates via batched `.lean()` queries indexed by `{ jobId: 1, currentStageId: 1, updatedAt: -1 }`, and avoids N+1 lookups.
+- **Optimistic Drag-and-Drop & Bulk Actions:** Built with `@dnd-kit/core` (mouse, touch, and keyboard accessible with ARIA announcements), optimistic stage transitions with automatic rollback on backend `400 INVALID_STAGE_TRANSITION` / `403` / network errors, required rejection-reason prompt when dropping into `Rejected`, client-side name/skill/match filters, and atomic single-request bulk stage movement & bulk rejection via `BulkActionToolbar.jsx` + `POST /api/recruiter/candidates/bulk-stage`.
+- **Real-Time Sync Note:** Live multi-recruiter Socket.IO updates are deferred to Phase 5.3.
+
 ---
 
 ## Testing & Quality Assurance
@@ -249,7 +255,7 @@ SkillBridge uses **Vitest** with **V8 coverage enforcement** across both fronten
 
 ### Frontend Commands
 ```bash
-# Run frontend unit, component & integration tests (78 tests)
+# Run frontend unit, component & integration tests (82 tests)
 npm test
 
 # Run frontend tests with V8 coverage (enforces >= 70% line coverage)
@@ -264,7 +270,7 @@ npm run build
 
 ### Backend Commands
 ```bash
-# Run isolated backend Vitest suites against MongoMemoryReplSet (158 tests)
+# Run isolated backend Vitest suites against MongoMemoryReplSet (161 tests)
 npm --prefix server test
 
 # Run offline recommendation evaluation benchmark (Baseline vs Hybrid)

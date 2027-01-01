@@ -193,6 +193,8 @@ applicationSchema.index({ recruiterId: 1, status: 1 })
 // Phase 1.3 ESR compound indexes for recruiter pipeline & student application history
 applicationSchema.index({ jobId: 1, status: 1, appliedAt: -1 })
 applicationSchema.index({ studentId: 1, appliedAt: -1 })
+// Phase 3.3 compound index for Kanban board grouping & recency sort
+applicationSchema.index({ jobId: 1, currentStageId: 1, updatedAt: -1 })
 
 export const Application =
   mongoose.models.Application || mongoose.model('Application', applicationSchema)

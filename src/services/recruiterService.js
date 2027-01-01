@@ -344,6 +344,26 @@ export const recruiterService = {
   },
 
   /**
+   * Phase 3.3: Fetch Kanban board columns (from HiringPipeline) & grouped candidates for an owned job
+   */
+  async getJobBoard(jobId) {
+    try {
+      const response = await apiClient.get(`/recruiter/jobs/${jobId}/board`)
+      if (response.data && response.data.success) {
+        return response.data.data
+      }
+      throw new Error(response.data?.message || 'Failed to load Kanban board')
+    } catch (err) {
+      const msg = err.response?.data?.message || err.message || 'Failed to load Kanban board'
+      const error = new Error(msg)
+      error.status = err.response?.status
+      error.code = err.response?.data?.code
+      error.details = err.response?.data?.details
+      throw error
+    }
+  },
+
+  /**
    * Schedules or updates an interview for a candidate
    */
   async scheduleInterview(applicationId, interviewData) {

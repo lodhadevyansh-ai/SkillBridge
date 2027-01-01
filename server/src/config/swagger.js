@@ -940,6 +940,66 @@ export const swaggerDefinition = {
           },
         },
       },
+      KanbanCandidateCard: {
+        type: 'object',
+        required: ['id', 'applicationId', 'studentId', 'candidateName', 'currentStageId', 'stageName', 'canonicalCategory'],
+        properties: {
+          id: { type: 'string' },
+          applicationId: { type: 'string' },
+          studentId: { type: 'string' },
+          candidateName: { type: 'string' },
+          avatarUrl: { type: 'string', nullable: true },
+          college: { type: 'string', nullable: true },
+          headline: { type: 'string', nullable: true },
+          currentStageId: { type: 'string' },
+          stageName: { type: 'string' },
+          canonicalCategory: { type: 'string' },
+          matchScore: { type: 'number', nullable: true },
+          topSkills: { type: 'array', items: { type: 'string' } },
+          appliedAt: { type: 'string', format: 'date-time', nullable: true },
+          updatedAt: { type: 'string', format: 'date-time', nullable: true },
+          rejectionReason: { type: 'string', nullable: true },
+        },
+      },
+      JobBoardData: {
+        type: 'object',
+        required: ['jobId', 'pipeline', 'columns', 'totalCandidates'],
+        properties: {
+          jobId: { type: 'string' },
+          pipeline: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              name: { type: 'string' },
+              stages: {
+                type: 'array',
+                items: { $ref: '#/components/schemas/PipelineStageConfig' },
+              },
+            },
+          },
+          columns: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                stageId: { type: 'string' },
+                name: { type: 'string' },
+                canonicalCategory: { type: 'string' },
+                color: { type: 'string' },
+                order: { type: 'integer' },
+                isTerminal: { type: 'boolean' },
+                allowedNextStageIds: { type: 'array', items: { type: 'string' } },
+                count: { type: 'integer' },
+                candidates: {
+                  type: 'array',
+                  items: { $ref: '#/components/schemas/KanbanCandidateCard' },
+                },
+              },
+            },
+          },
+          totalCandidates: { type: 'integer' },
+        },
+      },
       ScheduleInterviewRequest: {
         type: 'object',
         required: ['interviewDate', 'interviewTime'],

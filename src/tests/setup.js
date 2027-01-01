@@ -84,6 +84,12 @@ vi.mock('../services/recruiterService', () => ({
       ],
     }),
     assignPipelineToJob: vi.fn().mockResolvedValue({ id: 'pipe-1', name: 'Assigned Pipeline', stages: [] }),
+    getJobBoard: vi.fn().mockResolvedValue({
+      jobId: 'job-1',
+      pipeline: { id: 'pipe-default', name: 'Standard Hiring Pipeline', stages: [] },
+      columns: [],
+      totalCandidates: 0,
+    }),
     scheduleInterview: vi.fn().mockResolvedValue({ success: true }),
     addCandidateNote: vi.fn().mockResolvedValue({ success: true }),
     getDashboardStats: vi.fn().mockResolvedValue(mockRecruiterDashboard.stats),

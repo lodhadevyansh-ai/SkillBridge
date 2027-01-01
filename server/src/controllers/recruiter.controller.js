@@ -1,6 +1,8 @@
 import { recruiterStore } from '../db/recruiterStore.js'
 import { pipelineStateMachine } from '../services/pipelineStateMachine.js'
 import { pipelineService } from '../services/pipelineService.js'
+import { Application, StudentProfile } from '../models/index.js'
+import { APPLICATION_STATUS, normalizeApplicationStatus } from '../constants/applicationStatus.js'
 import { isDatabaseConnected } from '../config/database.js'
 import { auditLogger } from '../services/auditLogger.js'
 import { scheduleJobEmbeddingRefresh } from '../services/embeddingService.js'
@@ -107,6 +109,124 @@ export const getRecruiterJobById = asyncHandler(async (req, res) => {
   return res.status(200).json({
     success: true,
     data: result,
+  })
+})
+
+/**
+ * GET /api/recruiter/jobs/:jobId/board
+ * Phase 3.3: Returns dynamic HiringPipeline columns + grouped candidate cards for a single owned job.
+ * Uses batched queries with .lean() and strict projections (zero N+1 queries).
+ */
+export const getJobBoard = asyncHandler(async (req, res) => {
+  if (!req.user?.id) {
+    throw new AppError('Authentication required.', 401, 'UNAUTHORIZED')
+  }
+  const recruiterId = req.user.id
+  const jobId = typeof req.params.jobId === 'string' ? req.params.jobId.trim() : ''
+  if (!jobId) {
+    throw new AppError('Valid jobId parameter is required.', 400, 'BAD_REQUEST')
+  }
+
+  // Verifies job existence (404), ownership (403), and idempotently resolves/initializes HiringPipeline
+  const pipeline = await pipelineService.resolveOrInitializeJobPipeline(recruiterId, jobId)
+  const orderedStages = [...(pipeline.stages || [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+
+  // Batched query 1: job applications (excluding candidate-withdrawn from active Kanban columns)
+  const apps = await Application.find({
+    jobId,
+    recruiterId,
+    status: { $ne: APPLICATION_STATUS.WITHDRAWN },
+  })
+    .select(
+      'id jobId studentId studentName status currentStageId matchScore appliedAt updatedAt rejectionReason'
+    )
+    .sort({ updatedAt: -1 })
+    .limit(200)
+    .lean()
+
+  // Batched query 2: minimal student profile enrichment (no resume blobs, no embeddings, no PII leaks)
+  const studentIds = Array.from(new Set(apps.map((a) => a.studentId).filter(Boolean)))
+  const profiles =
+    studentIds.length > 0
+      ? await StudentProfile.find({ userId: { $in: studentIds } })
+          .select('userId fullName avatarUrl college headline skills normalizedSkills')
+          .lean()
+      : []
+  const profileByUserId = new Map(profiles.map((p) => [p.userId, p]))
+
+  const stageById = new Map(orderedStages.map((s) => [s.stageId, s]))
+  const columnsByStageId = new Map(
+    orderedStages.map((st) => [
+      st.stageId,
+      {
+        stageId: st.stageId,
+        name: st.name,
+        canonicalCategory: st.canonicalCategory,
+        color: st.color || '#6366F1',
+        order: st.order,
+        isTerminal: Boolean(st.isTerminal),
+        allowedNextStageIds: Array.isArray(st.allowedNextStageIds) ? st.allowedNextStageIds : [],
+        autoNotifyCandidate: st.autoNotifyCandidate !== false,
+        count: 0,
+        candidates: [],
+      },
+    ])
+  )
+
+  for (const app of apps) {
+    const canonicalStatus = normalizeApplicationStatus(app.status) || APPLICATION_STATUS.APPLIED
+    const resolvedStage =
+      (app.currentStageId && stageById.get(app.currentStageId)) ||
+      orderedStages.find((s) => s.canonicalCategory === canonicalStatus) ||
+      orderedStages[0]
+
+    if (!resolvedStage) continue
+    const col = columnsByStageId.get(resolvedStage.stageId)
+    if (!col) continue
+
+    const profile = profileByUserId.get(app.studentId) || null
+    const rawSkills =
+      Array.isArray(profile?.normalizedSkills) && profile.normalizedSkills.length > 0
+        ? profile.normalizedSkills.map((ns) => ns.canonicalName).filter(Boolean)
+        : Array.isArray(profile?.skills)
+        ? profile.skills.filter(Boolean)
+        : []
+    const topSkills = Array.from(new Set(rawSkills)).slice(0, 5)
+
+    col.candidates.push({
+      id: app.id,
+      applicationId: app.id,
+      studentId: app.studentId,
+      candidateName: app.studentName || profile?.fullName || 'Candidate',
+      avatarUrl: profile?.avatarUrl || null,
+      college: profile?.college || null,
+      headline: profile?.headline || null,
+      currentStageId: resolvedStage.stageId,
+      stageName: resolvedStage.name,
+      canonicalCategory: resolvedStage.canonicalCategory,
+      matchScore: typeof app.matchScore === 'number' ? app.matchScore : null,
+      topSkills,
+      appliedAt: app.appliedAt ? new Date(app.appliedAt).toISOString() : null,
+      updatedAt: app.updatedAt ? new Date(app.updatedAt).toISOString() : null,
+      rejectionReason: app.rejectionReason || null,
+    })
+    col.count += 1
+  }
+
+  const columns = orderedStages.map((st) => columnsByStageId.get(st.stageId))
+
+  return res.status(200).json({
+    success: true,
+    data: {
+      jobId,
+      pipeline: {
+        id: pipeline.id,
+        name: pipeline.name,
+        stages: orderedStages,
+      },
+      columns,
+      totalCandidates: apps.length,
+    },
   })
 })
 
