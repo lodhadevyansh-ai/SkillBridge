@@ -159,6 +159,25 @@ vi.mock('../services/analyticsService', () => ({
     getAdminAnalytics: vi.fn().mockResolvedValue({}),
     getRecruiterAnalytics: vi.fn().mockResolvedValue({}),
     getStudentAnalytics: vi.fn().mockResolvedValue({}),
+    getRecommendationAnalytics: vi.fn().mockResolvedValue({
+      summary: {
+        impressions: 0,
+        clicks: 0,
+        saves: 0,
+        applies: 0,
+        dismissals: 0,
+        totalEvents: 0,
+        ctr: 0,
+        saveRate: 0,
+        applyConversionRate: 0,
+        dismissRate: 0,
+        clickToApplyRate: 0,
+        avgMatchScoreByAction: {},
+      },
+      byRank: [],
+      trends: [],
+      meta: { range: '30d', startDate: null, endDate: new Date().toISOString(), hasData: false },
+    }),
   },
 }))
 

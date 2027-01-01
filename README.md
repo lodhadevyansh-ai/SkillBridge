@@ -214,6 +214,13 @@ Students can compare their verified normalized skills against any active job (`G
 - **Progress Tracking & Profile Sync:** `PATCH /api/student/skill-gap/:roadmapId/skills/:slug` updates `pending | in_progress | completed` status persistently on `LearningRoadmap`. Completed skills can be explicitly synchronized (`syncToProfile: true`) into the student's verified `StudentProfile`, triggering recommendation cache invalidation and background embedding refresh.
 - **Frontend UI:** Dedicated `/student/skill-gap` page (`StudentSkillGap.jsx`) plus the **"Generate Learning Roadmap"** CTA inside `SkillMatchWidget.jsx`.
 
+### Recommendation Evaluation (Phase 2.7)
+SkillBridge includes both an **offline IR evaluation suite** and an **online engagement analytics dashboard** to measure recommendation quality objectively:
+- **Offline Benchmark (`server/tests/eval/recommendation_benchmark.json`):** 32 synthetic candidate profiles across 10 career domains × 30 diverse job listings (`960` graded relevance judgments on a `0–3` scale, binary relevance threshold `>= 2`). Uses deterministic concept embeddings (`benchmark-concept-v1`) so CI evaluation requires zero external API calls.
+- **Offline Evaluation CLI (`npm --prefix server run eval:recommendations`):** Compares production `skillMatcher.js` (deterministic keyword baseline) against production `semanticMatcherService.js` (4-factor hybrid semantic engine) on **Precision@5** (`44.38% -> 50.00%`, `+5.62 pp`), **Precision@10** (`25.94% -> 27.50%`, `+1.56 pp`), **Recall@10** (`94.01% -> 99.22%`, `+5.21 pp`), and **NDCG@10** (`87.29% -> 95.61%`, `+8.32 pp`), enforcing an automated quality gate (`exit 1` if hybrid does not beat baseline on NDCG@10 and Recall@10).
+- **Online Telemetry API (`GET /api/admin/analytics/recommendations?range=7d|30d|90d|all`):** Admin-only MongoDB `$facet` aggregation over `RecommendationFeedback` (reusing the `{ createdAt: -1, action: 1 }` index) returning impressions, clicks, saves, applications, dismissals, safe zero-guarded CTR/save/conversion/dismiss rates, rank-position engagement, and daily time-series trends.
+- **Admin Reports UI (`src/pages/admin/AdminReports.jsx`):** Dedicated **"Recommendation Quality"** section with `7D | 30D | 90D | All Time` filters, 5 live KPI cards, daily trend & rank-position Recharts visualizations, and honest loading, empty, and error states.
+
 ---
 
 ## Testing & Quality Assurance
@@ -222,7 +229,7 @@ SkillBridge uses **Vitest** with **V8 coverage enforcement** across both fronten
 
 ### Frontend Commands
 ```bash
-# Run frontend unit, component & integration tests (65 tests)
+# Run frontend unit, component & integration tests (70 tests)
 npm test
 
 # Run frontend tests with V8 coverage (enforces >= 70% line coverage)
@@ -237,8 +244,11 @@ npm run build
 
 ### Backend Commands
 ```bash
-# Run isolated backend Vitest suites against MongoMemoryReplSet (134 tests)
+# Run isolated backend Vitest suites against MongoMemoryReplSet (145 tests)
 npm --prefix server test
+
+# Run offline recommendation evaluation benchmark (Baseline vs Hybrid)
+npm --prefix server run eval:recommendations
 
 # Run backend tests with V8 coverage (enforces >= 75% lines & statements)
 npm --prefix server run test:coverage

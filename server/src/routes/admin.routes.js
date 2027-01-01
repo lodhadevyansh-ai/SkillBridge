@@ -11,7 +11,10 @@ import {
   getAdminSettings,
   updateAdminSettings,
 } from '../controllers/admin.controller.js'
-import { getAdminAnalytics } from '../controllers/analytics.controller.js'
+import {
+  getAdminAnalytics,
+  getRecommendationAnalytics,
+} from '../controllers/analytics.controller.js'
 import {
   listAdminSkills,
   createAdminSkill,
@@ -87,6 +90,47 @@ router.get('/dashboard', authenticateToken, requireRole('admin'), getAdminDashbo
  *         $ref: '#/components/responses/Forbidden'
  */
 router.get('/analytics', authenticateToken, requireRole('admin'), getAdminAnalytics)
+
+/**
+ * @openapi
+ * /api/admin/analytics/recommendations:
+ *   get:
+ *     operationId: getRecommendationAnalytics
+ *     tags: [Admin]
+ *     summary: Retrieve online recommendation quality and engagement analytics
+ *     description: Aggregates RecommendationFeedback events (impressions, clicks, saves, applications, dismissals) into CTR, save rate, application conversion rate, dismiss rate, rank-position breakdown, and daily time-series trends.
+ *     x-required-role: admin
+ *     security:
+ *       - bearerAuth: []
+ *       - accessTokenCookie: []
+ *     parameters:
+ *       - in: query
+ *         name: range
+ *         required: false
+ *         description: Time window for online feedback aggregation.
+ *         schema:
+ *           type: string
+ *           enum: [7d, 30d, 90d, all]
+ *           default: 30d
+ *     responses:
+ *       '200':
+ *         description: Online recommendation analytics retrieved.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 data: { $ref: '#/components/schemas/RecommendationAnalyticsData' }
+ *                 analytics: { $ref: '#/components/schemas/RecommendationAnalyticsData' }
+ *       '400':
+ *         $ref: '#/components/responses/BadRequest'
+ *       '401':
+ *         $ref: '#/components/responses/Unauthorized'
+ *       '403':
+ *         $ref: '#/components/responses/Forbidden'
+ */
+router.get('/analytics/recommendations', authenticateToken, requireRole('admin'), getRecommendationAnalytics)
 
 /**
  * @openapi

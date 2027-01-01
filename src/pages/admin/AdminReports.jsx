@@ -18,11 +18,21 @@ import {
   Briefcase,
   BarChart3,
   Activity,
+  Sparkles,
+  AlertTriangle,
+  RefreshCw,
 } from 'lucide-react'
 import { Button, Card, CardHeader, MetricCard, PageHeader, Skeleton } from '../../components/ui'
 import { Badge } from '../../components/ui/Badge'
 import { adminService } from '../../services/adminService'
 import { analyticsService } from '../../services/analyticsService'
+
+const RECOMMENDATION_RANGES = [
+  { id: '7d', label: '7D' },
+  { id: '30d', label: '30D' },
+  { id: '90d', label: '90D' },
+  { id: 'all', label: 'All Time' },
+]
 
 export function AdminReports({ defaultTab = 'analytics' }) {
   const [activeTab, setActiveTab] = useState(defaultTab) // 'analytics' | 'logs'
@@ -31,6 +41,11 @@ export function AdminReports({ defaultTab = 'analytics' }) {
   const [loading, setLoading] = useState(true)
   const [downloading, setDownloading] = useState(false)
   const [toastMessage, setToastMessage] = useState(null)
+  const [recRange, setRecRange] = useState('30d')
+  const [recAnalytics, setRecAnalytics] = useState(null)
+  const [recLoading, setRecLoading] = useState(true)
+  const [recError, setRecError] = useState(null)
+  const [recRetryCount, setRecRetryCount] = useState(0)
 
   const showToast = (msg) => {
     setToastMessage(msg)
@@ -61,6 +76,35 @@ export function AdminReports({ defaultTab = 'analytics' }) {
       isMounted = false
     }
   }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    const fetchRecommendationAnalytics = async () => {
+      try {
+        setRecLoading(true)
+        setRecError(null)
+        const result = await analyticsService.getRecommendationAnalytics(recRange)
+        if (!cancelled) {
+          setRecAnalytics(result || null)
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setRecAnalytics(null)
+          setRecError(
+            err?.response?.data?.message ||
+              err?.message ||
+              'Unable to load recommendation quality metrics.'
+          )
+        }
+      } finally {
+        if (!cancelled) setRecLoading(false)
+      }
+    }
+    fetchRecommendationAnalytics()
+    return () => {
+      cancelled = true
+    }
+  }, [recRange, recRetryCount])
 
   const handleExportCSV = () => {
     setDownloading(true)
@@ -414,6 +458,221 @@ export function AdminReports({ defaultTab = 'analytics' }) {
               </div>
             </Card>
           </div>
+
+          {/* Phase 2.7: Recommendation Quality Section */}
+          <Card className="p-6 space-y-6" data-testid="recommendation-quality-section">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-4">
+              <div className="flex items-center gap-2.5">
+                <Sparkles className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                <CardHeader
+                  title="Recommendation Quality"
+                  subtitle="Online student engagement telemetry (impressions, CTR, saves, applications, dismissals) from live recommendation feeds."
+                />
+              </div>
+
+              <div
+                className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl self-start sm:self-auto"
+                role="group"
+                aria-label="Recommendation analytics date range"
+              >
+                {RECOMMENDATION_RANGES.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setRecRange(opt.id)}
+                    aria-pressed={recRange === opt.id}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                      recRange === opt.id
+                        ? 'bg-indigo-600 text-white shadow-sm'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {recLoading ? (
+              <div className="space-y-4" data-testid="recommendation-quality-loading">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+                  {[1, 2, 3, 4, 5].map((i) => (
+                    <Skeleton key={i} className="h-24 w-full rounded-xl" />
+                  ))}
+                </div>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  <Skeleton className="h-64 w-full rounded-xl" />
+                  <Skeleton className="h-64 w-full rounded-xl" />
+                </div>
+              </div>
+            ) : recError ? (
+              <div
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/60 text-rose-800 dark:text-rose-200"
+                role="alert"
+                data-testid="recommendation-quality-error"
+              >
+                <div className="flex items-start gap-2.5 text-sm">
+                  <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+                  <div>
+                    <p className="font-semibold">Failed to load Recommendation Quality analytics</p>
+                    <p className="text-xs opacity-90 mt-0.5">{recError}</p>
+                  </div>
+                </div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={RefreshCw}
+                  onClick={() => setRecRetryCount((c) => c + 1)}
+                >
+                  Retry
+                </Button>
+              </div>
+            ) : !recAnalytics?.meta?.hasData || (recAnalytics?.summary?.totalEvents ?? 0) === 0 ? (
+              <div
+                className="text-center py-10 px-4 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-dashed border-slate-200 dark:border-slate-800"
+                data-testid="recommendation-quality-empty"
+              >
+                <Sparkles className="w-7 h-7 text-slate-400 mx-auto mb-2" />
+                <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                  No recommendation engagement data recorded yet
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-md mx-auto">
+                  Online metrics appear automatically once students view, click, save, apply to, or dismiss personalized job recommendations within the selected window ({recRange}).
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-6" data-testid="recommendation-quality-data">
+                {/* 5 Summary KPI Cards */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+                  <MetricCard
+                    title="Impressions"
+                    value={(recAnalytics.summary.impressions ?? 0).toLocaleString('en-IN')}
+                    trend={`${recAnalytics.summary.totalEvents ?? 0} total feedback events`}
+                  />
+                  <MetricCard
+                    title="Click-Through Rate"
+                    value={`${Number(recAnalytics.summary.ctr ?? 0).toFixed(2)}%`}
+                    trend={`${recAnalytics.summary.clicks ?? 0} clicks`}
+                  />
+                  <MetricCard
+                    title="Save Rate"
+                    value={`${Number(recAnalytics.summary.saveRate ?? 0).toFixed(2)}%`}
+                    trend={`${recAnalytics.summary.saves ?? 0} saved jobs`}
+                  />
+                  <MetricCard
+                    title="Application Conversion"
+                    value={`${Number(recAnalytics.summary.applyConversionRate ?? 0).toFixed(2)}%`}
+                    trend={`${recAnalytics.summary.applies ?? 0} applications`}
+                  />
+                  <MetricCard
+                    title="Dismiss Rate"
+                    value={`${Number(recAnalytics.summary.dismissRate ?? 0).toFixed(2)}%`}
+                    trend={`${recAnalytics.summary.dismissals ?? 0} dismissals`}
+                  />
+                </div>
+
+                {/* Recommendation Quality Charts */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  {/* Engagement & Conversion Trends Over Time */}
+                  <div className="p-4 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/30">
+                    <div className="mb-3">
+                      <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                        Engagement &amp; Conversion Trends Over Time
+                      </h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        Daily recommendation impressions, clicks, saves, and applications
+                      </p>
+                    </div>
+                    <div className="h-64">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <AreaChart
+                          data={recAnalytics.trends || []}
+                          margin={{ top: 10, right: 10, left: -15, bottom: 0 }}
+                        >
+                          <XAxis dataKey="date" stroke="#94A3B8" fontSize={11} tickLine={false} axisLine={false} />
+                          <YAxis stroke="#94A3B8" fontSize={11} tickLine={false} axisLine={false} />
+                          <Tooltip
+                            contentStyle={{
+                              backgroundColor: '#1E293B',
+                              borderColor: '#334155',
+                              borderRadius: '12px',
+                              color: '#FFF',
+                              fontSize: '12px',
+                            }}
+                          />
+                          <Area
+                            type="monotone"
+                            dataKey="impressions"
+                            name="Impressions"
+                            stroke="#6366F1"
+                            fill="#6366F1"
+                            fillOpacity={0.18}
+                            strokeWidth={2}
+                          />
+                          <Area
+                            type="monotone"
+                            dataKey="clicks"
+                            name="Clicks"
+                            stroke="#0EA5E9"
+                            fill="#0EA5E9"
+                            fillOpacity={0.2}
+                            strokeWidth={2}
+                          />
+                          <Area
+                            type="monotone"
+                            dataKey="applies"
+                            name="Applications"
+                            stroke="#10B981"
+                            fill="#10B981"
+                            fillOpacity={0.25}
+                            strokeWidth={2}
+                          />
+                        </AreaChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+
+                  {/* Engagement by Rank Position */}
+                  <div className="p-4 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/30">
+                    <div className="mb-3">
+                      <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                        Engagement by Recommendation Rank
+                      </h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        Position-level clicks, saves, and applications across feed ranks
+                      </p>
+                    </div>
+                    <div className="h-64">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart
+                          data={(recAnalytics.byRank || []).map((row) => ({
+                            ...row,
+                            rankLabel: `#${row.rank}`,
+                          }))}
+                          margin={{ top: 10, right: 10, left: -15, bottom: 0 }}
+                        >
+                          <XAxis dataKey="rankLabel" stroke="#94A3B8" fontSize={11} tickLine={false} axisLine={false} />
+                          <YAxis stroke="#94A3B8" fontSize={11} tickLine={false} axisLine={false} />
+                          <Tooltip
+                            contentStyle={{
+                              backgroundColor: '#1E293B',
+                              borderColor: '#334155',
+                              borderRadius: '12px',
+                              color: '#FFF',
+                              fontSize: '12px',
+                            }}
+                          />
+                          <Bar dataKey="clicks" name="Clicks" fill="#6366F1" radius={[6, 6, 0, 0]} />
+                          <Bar dataKey="saves" name="Saves" fill="#F59E0B" radius={[6, 6, 0, 0]} />
+                          <Bar dataKey="applies" name="Applications" fill="#10B981" radius={[6, 6, 0, 0]} />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </Card>
         </div>
       ) : (
         /* Audit Log Card */

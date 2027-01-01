@@ -130,5 +130,17 @@ export const analyticsService = {
       }
     }
   },
+
+  /**
+   * Fetch online recommendation quality & engagement analytics (Admin only).
+   * Never fabricates fallback metrics on failure so callers can render honest error states.
+   * @param {'7d'|'30d'|'90d'|'all'} [range='30d']
+   */
+  getRecommendationAnalytics: async (range = '30d') => {
+    const response = await apiClient.get('/admin/analytics/recommendations', {
+      params: { range },
+    })
+    return response.data?.data || response.data?.analytics || response.data
+  },
 }
 

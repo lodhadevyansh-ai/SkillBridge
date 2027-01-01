@@ -10,6 +10,7 @@
     "db:migrate": "node src/db/migrateToMongo.js",
     "db:seed-skills": "node src/db/seedSkills.js",
     "embeddings:backfill": "node src/scripts/backfillEmbeddings.js",
+    "eval:recommendations": "node src/scripts/evaluateRecommendations.js",
     "db:indexes": "node src/scripts/syncIndexes.js",
     "db:indexes:dry-run": "node src/scripts/verifyIndexesDryRun.js",
     "docs:validate": "node src/scripts/validateOpenApi.js",
