@@ -9,7 +9,7 @@ class AuditLoggerService {
   /**
    * Record a security/administrative audit log (persists to MongoDB AuditLog; in-memory buffer for non-DB tests)
    */
-  log({ actorId, actorRole, action, targetType, targetId = null, ipAddress = null, metadata = {} }) {
+  async log({ actorId, actorRole, action, targetType, targetId = null, ipAddress = null, metadata = {} }) {
     // Sanitize metadata to guarantee no password hashes or tokens are ever recorded
     const sanitizedMetadata = { ...metadata }
     delete sanitizedMetadata.password
@@ -38,19 +38,21 @@ class AuditLoggerService {
     }
 
     if (isDatabaseConnected()) {
-      AuditLog.create({
-        id: logEntry.id,
-        actorId: logEntry.actorId,
-        actorRole: logEntry.actorRole,
-        action: logEntry.action,
-        targetType: logEntry.targetType,
-        targetId: logEntry.targetId,
-        ipAddress: logEntry.ipAddress,
-        metadata: logEntry.metadata,
-        timestamp: new Date(logEntry.timestamp),
-      }).catch((err) => {
+      try {
+        await AuditLog.create({
+          id: logEntry.id,
+          actorId: logEntry.actorId,
+          actorRole: logEntry.actorRole,
+          action: logEntry.action,
+          targetType: logEntry.targetType,
+          targetId: logEntry.targetId,
+          ipAddress: logEntry.ipAddress,
+          metadata: logEntry.metadata,
+          timestamp: new Date(logEntry.timestamp),
+        })
+      } catch (err) {
         console.warn('⚠️ [AuditLogger] Failed to write log to MongoDB Atlas:', err.message)
-      })
+      }
     }
 
     return logEntry

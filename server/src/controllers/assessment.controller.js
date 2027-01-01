@@ -9,7 +9,7 @@ export const createAssessment = asyncHandler(async (req, res) => {
   }
   const assessment = await assessmentService.createAssessment(req.user.id, req.body)
 
-  auditLogger.log({
+  await auditLogger.log({
     actorId: req.user.id,
     actorRole: req.user.role,
     action: 'ASSESSMENT_CREATED',
@@ -48,7 +48,7 @@ export const assignAssessment = asyncHandler(async (req, res) => {
     req.body
   )
 
-  auditLogger.log({
+  await auditLogger.log({
     actorId: req.user.id,
     actorRole: req.user.role,
     action: 'ASSESSMENT_ASSIGNED',
@@ -91,7 +91,7 @@ export const submitAssessment = asyncHandler(async (req, res) => {
     req.body
   )
 
-  auditLogger.log({
+  await auditLogger.log({
     actorId: req.user.id,
     actorRole: req.user.role,
     action: 'ASSESSMENT_SUBMITTED',
@@ -119,7 +119,7 @@ export const gradeSubmission = asyncHandler(async (req, res) => {
     req.body
   )
 
-  auditLogger.log({
+  await auditLogger.log({
     actorId: req.user.id,
     actorRole: req.user.role,
     action: 'ASSESSMENT_GRADED',

@@ -39,7 +39,7 @@ export const suspendUser = asyncHandler(async (req, res) => {
 
   const updated = await adminStore.suspendUser(adminId, userId, reason)
 
-  auditLogger.log({
+  await auditLogger.log({
     actorId: adminId,
     actorRole: req.user.role,
     action: 'ADMIN_USER_SUSPENDED',
@@ -65,7 +65,7 @@ export const activateUser = asyncHandler(async (req, res) => {
 
   const updated = await adminStore.activateUser(adminId, userId)
 
-  auditLogger.log({
+  await auditLogger.log({
     actorId: adminId,
     actorRole: req.user.role,
     action: 'ADMIN_USER_ACTIVATED',
@@ -105,7 +105,7 @@ export const approveJob = asyncHandler(async (req, res) => {
 
   const result = await adminStore.approveJob(adminId, jobId)
 
-  auditLogger.log({
+  await auditLogger.log({
     actorId: adminId,
     actorRole: req.user.role,
     action: 'ADMIN_JOB_APPROVED',
@@ -130,7 +130,7 @@ export const removeJob = asyncHandler(async (req, res) => {
 
   const result = await adminStore.removeJob(adminId, jobId, reason)
 
-  auditLogger.log({
+  await auditLogger.log({
     actorId: adminId,
     actorRole: req.user.role,
     action: 'ADMIN_JOB_REMOVED',
@@ -176,7 +176,7 @@ export const updateAdminSettings = asyncHandler(async (req, res) => {
   const adminId = req.user.id
   const updated = await adminStore.updateSettings(adminId, req.body)
 
-  auditLogger.log({
+  await auditLogger.log({
     actorId: adminId,
     actorRole: req.user.role,
     action: 'ADMIN_SETTINGS_UPDATED',

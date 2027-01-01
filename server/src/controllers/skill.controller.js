@@ -277,7 +277,7 @@ export const createAdminSkill = asyncHandler(async (req, res) => {
 
   await refreshTaxonomyCache()
 
-  auditLogger.log({
+  await auditLogger.log({
     actorId: req.user.id,
     actorRole: req.user.role,
     action: 'SKILL_CREATED',
@@ -347,7 +347,7 @@ export const updateAdminSkill = asyncHandler(async (req, res) => {
   await skill.save()
   await refreshTaxonomyCache()
 
-  auditLogger.log({
+  await auditLogger.log({
     actorId: req.user.id,
     actorRole: req.user.role,
     action: 'SKILL_UPDATED',
@@ -525,7 +525,7 @@ export const mergeAdminSkills = asyncHandler(async (req, res) => {
 
   await refreshTaxonomyCache()
 
-  auditLogger.log({
+  await auditLogger.log({
     actorId: req.user.id,
     actorRole: req.user.role,
     action: 'SKILL_MERGED',
